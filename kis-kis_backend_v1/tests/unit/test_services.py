@@ -1,0 +1,236 @@
+import pytest
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+from app.core.chat_access import ChatAccess
+from app.core.exceptions import (
+    UserNotFoundError,
+    ChildNotFoundError,
+    DuplicateChildError,
+)
+from app.schemas.child import ChildCreate, ChildUpdate
+from app.schemas.chat_session import ChatSessionCreate
+from app.schemas.message import MessageCreate
+from tests.mocks.mock_data import (
+    CHILD_ID,
+    SESSION_ID,
+    FIREBASE_UID,
+    mock_user,
+    mock_user_entity,
+    mock_child_entity,
+    mock_chat_session_entity,
+    mock_message_entity,
+)
+
+pytestmark = pytest.mark.unit
+
+PARENT_ACCESS = ChatAccess(firebase_uid=FIREBASE_UID)
+CHILD_ACCESS = ChatAccess(scoped_child_id=CHILD_ID)
+
+
+class TestAuthService:
+    async def test_get_user_by_firebase_uid_not_found(
+        self, mock_auth_service, mock_user_repository
+    ):
+        mock_user_repository.get_by_firebase_uid.return_value = None
+
+        with pytest.raises(UserNotFoundError):
+            await mock_auth_service.get_user_by_firebase_uid("not_exist")
+
+
+class TestParentService:
+    async def test_create_child_success(
+        self, mock_parent_service, mock_child_repository, mock_user_repository
+    ):
+        mock_user_repository.get_by_firebase_uid.return_value = mock_user()
+        mock_child_repository.create.return_value = mock_child_entity()
+
+        child_data = ChildCreate(name="Анна", grade=5, avatar_type="fox")
+
+        result = await mock_parent_service.create_child(FIREBASE_UID, child_data)
+
+        assert result is not None
+        mock_child_repository.create.assert_called_once()
+
+    async def test_create_child_duplicate_name(
+        self, mock_parent_service, mock_child_repository, mock_user_repository
+    ):
+        mock_user_repository.get_by_firebase_uid.return_value = mock_user()
+        mock_child_repository.get_by_parent_and_name.return_value = mock_child_entity()
+
+        child_data = ChildCreate(name="Анна", grade=5, avatar_type="fox")
+
+        with pytest.raises(DuplicateChildError):
+            await mock_parent_service.create_child(FIREBASE_UID, child_data)
+
+    async def test_get_children_success(
+        self, mock_parent_service, mock_child_repository, mock_user_repository
+    ):
+        mock_user_repository.get_by_firebase_uid.return_value = mock_user()
+        mock_child_repository.get_by_parent_id.return_value = [
+            mock_child_entity(),
+            mock_child_entity(),
+        ]
+
+        result = await mock_parent_service.get_children(FIREBASE_UID)
+
+        assert isinstance(result, list)
+        assert len(result) == 2
+
+    async def test_get_child_not_found(
+        self, mock_parent_service, mock_child_repository, mock_user_repository
+    ):
+        mock_parent_service._get_parent_by_firebase_uid = AsyncMock(
+            return_value=mock_user_entity()
+        )
+        mock_parent_service._get_child_with_owner_check = AsyncMock(
+            side_effect=ChildNotFoundError("Child not found")
+        )
+
+        with pytest.raises(ChildNotFoundError):
+            await mock_parent_service.get_child(FIREBASE_UID, uuid4())
+
+    async def test_get_child_success(
+        self, mock_parent_service, mock_child_repository, mock_user_repository
+    ):
+        mock_user_repository.get_by_firebase_uid.return_value = mock_user()
+        mock_child_repository.get_by_id.return_value = mock_child_entity()
+
+        result = await mock_parent_service.get_child(FIREBASE_UID, CHILD_ID)
+
+        assert result is not None
+
+    async def test_update_child_success(
+        self, mock_parent_service, mock_child_repository, mock_user_repository
+    ):
+        mock_user_repository.get_by_firebase_uid.return_value = mock_user()
+        mock_child_repository.update.return_value = mock_child_entity()
+
+        update_data = ChildUpdate(name="Анна Петрова", grade=6)
+
+        result = await mock_parent_service.update_child(
+            FIREBASE_UID, CHILD_ID, update_data
+        )
+
+        assert result is not None
+        mock_child_repository.update.assert_called_once()
+
+    async def test_delete_child_success(
+        self, mock_parent_service, mock_child_repository, mock_user_repository
+    ):
+        mock_user_repository.get_by_firebase_uid.return_value = mock_user()
+        mock_child_repository.delete.return_value = True
+
+        result = await mock_parent_service.delete_child(FIREBASE_UID, CHILD_ID)
+
+        assert result is True
+        mock_child_repository.delete.assert_called_once()
+
+
+class TestChatService:
+    async def test_create_session_success(
+        self, mock_chat_service, mock_chat_session_repository
+    ):
+        mock_chat_service._verify_child_access = AsyncMock()
+        mock_chat_session_repository.get_active_by_child_id.return_value = None
+        mock_chat_session_repository.create.return_value = mock_chat_session_entity()
+
+        session_data = ChatSessionCreate(title="Математика", subject="algebra")
+
+        result = await mock_chat_service.create_session(
+            CHILD_ID, PARENT_ACCESS, session_data
+        )
+
+        assert result is not None
+        mock_chat_session_repository.create.assert_called_once()
+
+    async def test_get_or_create_active_session_existing(
+        self, mock_chat_service, mock_chat_session_repository
+    ):
+        mock_chat_service._verify_child_access = AsyncMock()
+        mock_chat_session_repository.get_active_by_child_id.return_value = (
+            mock_chat_session_entity()
+        )
+
+        result = await mock_chat_service.get_or_create_active_session(
+            CHILD_ID, PARENT_ACCESS, session_id=None, session_title=None
+        )
+
+        assert result is not None
+        mock_chat_session_repository.get_active_by_child_id.assert_called_once()
+        mock_chat_session_repository.create.assert_not_called()
+
+    async def test_get_or_create_active_session_new(
+        self, mock_chat_service, mock_chat_session_repository
+    ):
+        mock_chat_service._verify_child_access = AsyncMock()
+        mock_chat_session_repository.get_active_by_child_id.return_value = None
+        mock_chat_session_repository.create.return_value = mock_chat_session_entity()
+
+        result = await mock_chat_service.get_or_create_active_session(
+            CHILD_ID, PARENT_ACCESS, session_id=None, session_title="Новый чат"
+        )
+
+        assert result is not None
+        mock_chat_session_repository.create.assert_called_once()
+
+    async def test_get_or_create_active_session_by_id(
+        self, mock_chat_service, mock_chat_session_repository
+    ):
+        mock_chat_service._verify_child_access = AsyncMock()
+        mock_chat_session_repository.get_by_id.return_value = mock_chat_session_entity()
+
+        result = await mock_chat_service.get_or_create_active_session(
+            CHILD_ID, PARENT_ACCESS, session_id=SESSION_ID, session_title=None
+        )
+
+        assert result is not None
+        mock_chat_session_repository.get_by_id.assert_called_with(SESSION_ID)
+
+    async def test_add_message_session_not_found(
+        self, mock_chat_service, mock_chat_session_repository
+    ):
+        from app.core.exceptions import ChatSessionNotFoundError
+
+        mock_chat_session_repository.get_by_id.return_value = None
+
+        message_data = MessageCreate(content="Привет!")
+
+        with pytest.raises(ChatSessionNotFoundError):
+            await mock_chat_service._add_message_in_transaction(
+                session_id=SESSION_ID, message_data=message_data, role="user"
+            )
+
+    async def test_get_messages_success(
+        self, mock_chat_service, mock_message_repository, mock_chat_session_repository
+    ):
+        mock_chat_service._verify_child_access = AsyncMock()
+        mock_chat_session_repository.get_by_id.return_value = mock_chat_session_entity()
+        mock_message_repository.get_page.return_value = [
+            mock_message_entity(),
+            mock_message_entity(),
+        ]
+        mock_message_repository.count_by_chat_session_id.return_value = 2
+        mock_message_repository.has_messages_before.return_value = False
+
+        result = await mock_chat_service.get_messages(
+            session_id=SESSION_ID, child_id=CHILD_ID, access=PARENT_ACCESS
+        )
+
+        assert result.total == 2
+        assert len(result.messages) == 2
+        assert result.has_more is False
+
+    async def test_delete_session_success(
+        self, mock_chat_service, mock_chat_session_repository
+    ):
+        mock_chat_service._verify_child_access = AsyncMock()
+        mock_chat_session_repository.get_by_id.return_value = mock_chat_session_entity()
+        mock_chat_session_repository.delete.return_value = True
+
+        result = await mock_chat_service.delete_session(
+            SESSION_ID, CHILD_ID, PARENT_ACCESS
+        )
+
+        assert result is True
+        mock_chat_session_repository.delete.assert_called_once()

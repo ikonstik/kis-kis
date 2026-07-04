@@ -1,0 +1,140 @@
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from uuid import UUID
+from app.api.dependencies import get_current_user_uid, get_parent_service
+from app.config import settings
+from app.core.rate_limit import get_firebase_user_key, limiter
+from app.schemas.child import ChildCreate, ChildUpdate, ChildResponse, ChildListResponse
+from app.schemas.child_token import ChildTokenResponse
+from app.services.parent import ParentService
+from app.core.exceptions import (
+    UserNotFoundError,
+    ChildNotFoundError,
+    DuplicateChildError,
+    DatabaseError,
+)
+
+router = APIRouter(prefix="/parents", tags=["Parents"])
+
+
+@router.post(
+    "/children", response_model=ChildResponse, status_code=status.HTTP_201_CREATED
+)
+@limiter.limit(settings.parent_rate_limit, key_func=get_firebase_user_key)
+async def create_child(
+    request: Request,
+    child_data: ChildCreate,
+    firebase_uid: str = Depends(get_current_user_uid),
+    parent_service: ParentService = Depends(get_parent_service),
+) -> ChildResponse:
+    try:
+        child = await parent_service.create_child(firebase_uid, child_data)
+        return child
+    except DuplicateChildError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except UserNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except DatabaseError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
+        )
+
+
+@router.get("/children", response_model=ChildListResponse)
+@limiter.limit(settings.parent_rate_limit, key_func=get_firebase_user_key)
+async def get_children(
+    request: Request,
+    firebase_uid: str = Depends(get_current_user_uid),
+    parent_service: ParentService = Depends(get_parent_service),
+) -> ChildListResponse:
+    try:
+        children = await parent_service.get_children(firebase_uid)
+        return ChildListResponse(children=children, total=len(children))
+    except UserNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except DatabaseError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
+        )
+
+
+@router.get("/children/{child_id}", response_model=ChildResponse)
+@limiter.limit(settings.parent_rate_limit, key_func=get_firebase_user_key)
+async def get_child(
+    request: Request,
+    child_id: UUID,
+    firebase_uid: str = Depends(get_current_user_uid),
+    parent_service: ParentService = Depends(get_parent_service),
+) -> ChildResponse:
+    try:
+        child = await parent_service.get_child(firebase_uid, child_id)
+        return child
+    except (UserNotFoundError, ChildNotFoundError) as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except DatabaseError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
+        )
+
+
+@router.patch("/children/{child_id}", response_model=ChildResponse)
+@limiter.limit(settings.parent_rate_limit, key_func=get_firebase_user_key)
+async def update_child(
+    request: Request,
+    child_id: UUID,
+    update_data: ChildUpdate,
+    firebase_uid: str = Depends(get_current_user_uid),
+    parent_service: ParentService = Depends(get_parent_service),
+) -> ChildResponse:
+    try:
+        child = await parent_service.update_child(firebase_uid, child_id, update_data)
+        return child
+    except ChildNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except UserNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except DatabaseError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
+        )
+
+
+@router.post(
+    "/children/{child_id}/token",
+    response_model=ChildTokenResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+@limiter.limit(settings.parent_rate_limit, key_func=get_firebase_user_key)
+async def issue_child_token(
+    request: Request,
+    child_id: UUID,
+    firebase_uid: str = Depends(get_current_user_uid),
+    parent_service: ParentService = Depends(get_parent_service),
+) -> ChildTokenResponse:
+    try:
+        return await parent_service.issue_child_token(firebase_uid, child_id)
+    except (UserNotFoundError, ChildNotFoundError) as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except DatabaseError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
+        )
+
+
+@router.delete("/children/{child_id}", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit(settings.parent_rate_limit, key_func=get_firebase_user_key)
+async def delete_child(
+    request: Request,
+    child_id: UUID,
+    firebase_uid: str = Depends(get_current_user_uid),
+    parent_service: ParentService = Depends(get_parent_service),
+) -> None:
+    try:
+        await parent_service.delete_child(firebase_uid, child_id)
+    except ChildNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except UserNotFoundError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except DatabaseError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
+        )

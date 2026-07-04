@@ -1,0 +1,48 @@
+# HTTP-only compose for quick MVP demo (no domain / no HTTPS).
+# Opens API on port 8000 publicly. Use only for internal testing.
+#
+# Security group must allow TCP 8000 from 0.0.0.0/0
+# APK: add server IP to network_security_config.xml OR use HTTP dart-define
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - kis_internal
+
+  kis-kis_back:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      APP_ENV: production
+      DB_HOST: db
+      ENABLE_API_DOCS: ${ENABLE_API_DOCS:-true}
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-2}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - kis_internal
+
+volumes:
+  postgres_data:
+
+networks:
+  kis_internal:
+    driver: bridge

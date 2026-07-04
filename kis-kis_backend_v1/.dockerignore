@@ -1,0 +1,31 @@
+# Виртуальное окружение
+.venv/
+venv/
+
+# Переменные окружения
+.env
+.env.local
+
+# Git
+.git/
+.gitignore
+
+# IDE
+.vscode/
+.idea/
+
+# Docker
+docker-compose.yml
+Dockerfile
+.dockerignore
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Логи
+*.log
+
+# База данных (локальная)
+postgres_data/

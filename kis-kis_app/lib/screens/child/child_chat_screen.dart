@@ -1,0 +1,354 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../models/chat_message.dart';
+import '../../models/chat_session.dart';
+import '../../providers/app_providers.dart';
+import '../../providers/chat_provider.dart';
+import '../../services/child_session_service.dart';
+import '../../widgets/cat_avatar.dart';
+import '../../widgets/chat_bubble.dart';
+
+class ChildChatScreen extends ConsumerStatefulWidget {
+  const ChildChatScreen({super.key});
+
+  @override
+  ConsumerState<ChildChatScreen> createState() => _ChildChatScreenState();
+}
+
+class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
+  final _messageController = TextEditingController();
+  final _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await ref.read(childSessionServiceProvider).syncChildProfile();
+      ref.invalidate(childSessionProvider);
+      ref.read(chatControllerProvider.notifier).loadActiveSession();
+    });
+  }
+
+  @override
+  void dispose() {
+    _messageController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  Future<void> _send() async {
+    final text = _messageController.text;
+    _messageController.clear();
+    await ref.read(chatControllerProvider.notifier).sendMessage(text);
+    _scrollToBottom();
+  }
+
+  Future<void> _logout() async {
+    ref.read(chatControllerProvider.notifier).reset();
+    await ref.read(childSessionServiceProvider).clearSession();
+    if (mounted) context.go('/');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chatState = ref.watch(chatControllerProvider);
+    final sessionAsync = ref.watch(childSessionProvider);
+
+    ref.listen(chatControllerProvider, (prev, next) {
+      if (next.messages.length != (prev?.messages.length ?? 0)) {
+        _scrollToBottom();
+      }
+    });
+
+    final childName = sessionAsync.maybeWhen(
+      data: (s) => s?.name ?? 'друг',
+      orElse: () => 'друг',
+    );
+    final avatarType = sessionAsync.maybeWhen(
+      data: (s) => s?.avatarType ?? 'cat',
+      orElse: () => 'cat',
+    );
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Привет, $childName!'),
+        actions: [
+          IconButton(
+            onPressed: chatState.isSending
+                ? null
+                : () {
+                    ref.read(chatControllerProvider.notifier).startNewChat();
+                    _scrollToBottom();
+                  },
+            icon: const Icon(Icons.add_comment_outlined),
+            tooltip: 'Новый чат',
+          ),
+          IconButton(
+            onPressed: _logout,
+            icon: const Icon(Icons.logout),
+            tooltip: 'Выйти',
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (chatState.error != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                chatState.error!,
+                style: const TextStyle(color: Colors.red),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          if (chatState.sessions.isNotEmpty)
+            _ChatSessionBar(
+              sessions: chatState.sessions,
+              selectedSessionId: chatState.sessionId,
+              onNewChat: chatState.isSending
+                  ? null
+                  : () {
+                      ref.read(chatControllerProvider.notifier).startNewChat();
+                      _scrollToBottom();
+                    },
+              onSelect: chatState.isSending
+                  ? null
+                  : (sessionId) async {
+                      await ref
+                          .read(chatControllerProvider.notifier)
+                          .selectSession(sessionId);
+                      _scrollToBottom();
+                    },
+            ),
+          Expanded(
+            child: chatState.isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : _ChatMessageArea(
+                    messages: chatState.messages,
+                    avatarState: chatState.avatarState,
+                    avatarType: avatarType,
+                    scrollController: _scrollController,
+                  ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _messageController,
+                      keyboardType: TextInputType.multiline,
+                      textInputAction: TextInputAction.newline,
+                      minLines: 1,
+                      maxLines: 2,
+                      decoration: InputDecoration(
+                        hintText: 'С какой задачей тебе помочь?',
+                        suffixIcon: chatState.isSending
+                            ? const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child:
+                                      CircularProgressIndicator(strokeWidth: 2),
+                                ),
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FloatingActionButton.small(
+                    onPressed: chatState.isSending ? null : _send,
+                    child: const Icon(Icons.send),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChatSessionBar extends StatefulWidget {
+  const _ChatSessionBar({
+    required this.sessions,
+    required this.selectedSessionId,
+    required this.onSelect,
+    required this.onNewChat,
+  });
+
+  final List<ChatSession> sessions;
+  final String? selectedSessionId;
+  final ValueChanged<String>? onSelect;
+  final VoidCallback? onNewChat;
+
+  @override
+  State<_ChatSessionBar> createState() => _ChatSessionBarState();
+}
+
+class _ChatSessionBarState extends State<_ChatSessionBar> {
+  final _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 58,
+      child: Scrollbar(
+        controller: _scrollController,
+        thumbVisibility: widget.sessions.length > 3,
+        child: ListView.separated(
+          controller: _scrollController,
+          scrollDirection: Axis.horizontal,
+          primary: false,
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+          itemCount: widget.sessions.length + 1,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return ActionChip(
+                avatar: const Icon(Icons.add, size: 18),
+                label: const Text('Новый'),
+                onPressed: widget.onNewChat,
+              );
+            }
+
+            final session = widget.sessions[index - 1];
+            return ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: ChoiceChip(
+                label: Text(
+                  session.title,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                selected: widget.selectedSessionId == session.id,
+                onSelected: widget.onSelect == null
+                    ? null
+                    : (_) => widget.onSelect?.call(session.id),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _ChatMessageArea extends StatelessWidget {
+  const _ChatMessageArea({
+    required this.messages,
+    required this.avatarState,
+    required this.avatarType,
+    required this.scrollController,
+  });
+
+  final List<ChatMessage> messages;
+  final AvatarState avatarState;
+  final String avatarType;
+  final ScrollController scrollController;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasMessages = messages.isNotEmpty;
+    final colors = Theme.of(context).colorScheme;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        AnimatedOpacity(
+          duration: const Duration(milliseconds: 450),
+          curve: Curves.easeOutCubic,
+          opacity: hasMessages ? 0.55 : 1,
+          child: CatAvatar(
+            state: avatarState,
+            avatarType: avatarType,
+            expand: true,
+            fit: hasMessages ? BoxFit.cover : BoxFit.contain,
+          ),
+        ),
+        if (hasMessages)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  colors.surface.withValues(alpha: 0.08),
+                  colors.surface.withValues(alpha: 0.45),
+                ],
+              ),
+            ),
+          ),
+        if (!hasMessages)
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surface.withValues(alpha: 0.9),
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.08),
+                      blurRadius: 16,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                  child: Text(
+                    'Спроси меня о домашке или школьной теме!',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          color: colors.onSurface.withValues(alpha: 0.75),
+                          height: 1.35,
+                        ),
+                  ),
+                ),
+              ),
+            ),
+          )
+        else
+          ListView.builder(
+            controller: scrollController,
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            itemCount: messages.length,
+            itemBuilder: (context, index) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: ChatBubble(
+                  message: messages[index],
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+}

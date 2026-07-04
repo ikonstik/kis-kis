@@ -1,0 +1,31 @@
+class ChatSession {
+  const ChatSession({
+    required this.id,
+    required this.childId,
+    required this.title,
+    this.subject,
+    required this.isActive,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  factory ChatSession.fromJson(Map<String, dynamic> json) {
+    return ChatSession(
+      id: json['id'] as String,
+      childId: json['child_id'] as String,
+      title: json['title'] as String,
+      subject: json['subject'] as String?,
+      isActive: json['is_active'] as bool? ?? false,
+      createdAt: DateTime.parse(json['created_at'] as String),
+      updatedAt: DateTime.parse(json['updated_at'] as String),
+    );
+  }
+
+  final String id;
+  final String childId;
+  final String title;
+  final String? subject;
+  final bool isActive;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+}

@@ -1,0 +1,26 @@
+class DomainError(Exception):
+    pass
+
+
+class UserNotFoundError(DomainError):
+    pass
+
+
+class ChildNotFoundError(DomainError):
+    pass
+
+
+class DuplicateChildError(DomainError):
+    pass
+
+
+class ChatSessionNotFoundError(DomainError):
+    pass
+
+
+class NoActiveChatSessionError(DomainError):
+    pass
+
+
+class DatabaseError(DomainError):
+    pass

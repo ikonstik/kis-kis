@@ -1,0 +1,79 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+env:
+  CHILD_TOKEN_SECRET: ci-child-token-secret-min-32-chars-long
+  CHILD_TOKEN_TTL_SECONDS: "86400"
+  CHAT_RATE_LIMIT: 1000/minute
+  FALLBACK_CACHE_TTL: "300"
+  FALLBACK_CACHE_MAX_SIZE: "200"
+  DB_HOST: localhost
+  DB_PORT: "5432"
+  DB_USER: testuser
+  DB_PASSWORD: testpass
+  DB_NAME: kisdb_test
+  GIGACHAT_CLIENT_ID: test
+  GIGACHAT_CLIENT_SECRET: test
+  GIGACHAT_API_URL: https://gigachat.devices.sberbank.ru
+  GIGACHAT_SCOPE: GIGACHAT_API_PERS
+  GIGACHAT_VERIFY_SSL_CERTS: "False"
+  GIGACHAT_MODEL: GigaChat
+  FIREBASE_PROJECT_ID: test
+  FIREBASE_PRIVATE_KEY_ID: test
+  FIREBASE_PRIVATE_KEY: "test"
+  FIREBASE_CLIENT_EMAIL: test@test.iam.gserviceaccount.com
+  FIREBASE_CLIENT_ID: test
+  FIREBASE_STORAGE_BUCKET: test.appspot.com
+
+jobs:
+  unit-and-api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Run unit and API integration tests
+        run: uv run pytest tests/ -m "not db" -v --tb=short
+
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: testuser
+          POSTGRES_PASSWORD: testpass
+          POSTGRES_DB: kisdb_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U testuser -d kisdb_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Run database integration tests
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://testuser:testpass@localhost:5432/kisdb_test
+        run: uv run pytest tests/integration/db/ -m db -v --tb=short

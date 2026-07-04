@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "509930457583",
+    "project_id": "kis-kis-2e5ba",
+    "storage_bucket": "kis-kis-2e5ba.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:509930457583:android:a05016b9ffac4e3dcd0e1a",
+        "android_client_info": {
+          "package_name": "com.kiskis.kis_kis_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD9bRCdw6FfeCfjt-dFxdq94giNTJgXY1Y"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
