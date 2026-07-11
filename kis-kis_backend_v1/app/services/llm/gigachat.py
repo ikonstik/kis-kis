@@ -86,11 +86,7 @@ class GigaChatService:
         try:
             gigachat_messages = []
             for msg in messages:
-                role = (
-                    MessagesRole.USER
-                    if msg["role"] == "user"
-                    else MessagesRole.ASSISTANT
-                )
+                role = role_map.get(msg["role"], MessagesRole.USER)
                 gigachat_messages.append(Messages(role=role, content=msg["content"]))
 
             chat_request = Chat(

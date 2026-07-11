@@ -8,6 +8,14 @@ const avatarLabels = {
   'dog': 'Пёсик',
 };
 
+const contentFilterModes = ['none', 'school', 'custom'];
+
+const contentFilterLabels = {
+  'none': 'Нет цензуры',
+  'school': 'Только школа и эрудиция',
+  'custom': 'Своё условие',
+};
+
 class Child {
   const Child({
     required this.id,
@@ -15,6 +23,8 @@ class Child {
     required this.name,
     required this.avatarType,
     this.grade,
+    this.contentFilterMode = 'school',
+    this.customContentRule,
     required this.createdAt,
   });
 
@@ -25,6 +35,8 @@ class Child {
       name: json['name'] as String,
       avatarType: json['avatar_type'] as String? ?? 'cat',
       grade: json['grade'] as int?,
+      contentFilterMode: json['content_filter_mode'] as String? ?? 'school',
+      customContentRule: json['custom_content_rule'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
     );
   }
@@ -33,6 +45,8 @@ class Child {
         'name': name,
         if (grade != null) 'grade': grade,
         'avatar_type': avatarType,
+        'content_filter_mode': contentFilterMode,
+        if (customContentRule != null) 'custom_content_rule': customContentRule,
       };
 
   final String id;
@@ -40,12 +54,17 @@ class Child {
   final String name;
   final String avatarType;
   final int? grade;
+  final String contentFilterMode;
+  final String? customContentRule;
   final DateTime createdAt;
 
   String get gradeLabel =>
       grade != null ? '$grade класс' : 'Класс не указан';
 
   String get avatarLabel => avatarLabels[avatarType] ?? avatarType;
+
+  String get contentFilterLabel =>
+      contentFilterLabels[contentFilterMode] ?? contentFilterMode;
 }
 
 class ChildToken {

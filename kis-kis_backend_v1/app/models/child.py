@@ -2,7 +2,7 @@ from datetime import datetime
 from uuid import uuid4, UUID
 from typing import Optional, List
 
-from sqlalchemy import String, DateTime, ForeignKey, Integer
+from sqlalchemy import String, DateTime, ForeignKey, Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -18,6 +18,10 @@ class Child(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     avatar_type: Mapped[str] = mapped_column(String(50), default="fox")
     grade: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    content_filter_mode: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="school"
+    )
+    custom_content_rule: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     parent: Mapped["User"] = relationship("User", back_populates="children")

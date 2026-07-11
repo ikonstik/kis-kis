@@ -13,10 +13,9 @@ final parentServiceProvider = Provider<ParentService>((ref) {
 
 class ParentService {
   ParentService({
-    required ApiClient apiClient,
-    required AuthService authService,
-  })  : _apiClient = apiClient,
-        _authService = authService;
+    required this._apiClient,
+    required this._authService,
+  });
 
   final ApiClient _apiClient;
   final AuthService _authService;
@@ -34,16 +33,24 @@ class ParentService {
     required String name,
     int? grade,
     String avatarType = 'cat',
+    String contentFilterMode = 'school',
+    String? customContentRule,
   }) async {
     final token = await _authService.getFirebaseIdToken();
+    final body = <String, dynamic>{
+      'name': name.trim(),
+      'avatar_type': avatarType,
+      'content_filter_mode': contentFilterMode,
+    };
+    if (grade != null) body['grade'] = grade;
+    if (customContentRule != null) {
+      body['custom_content_rule'] = customContentRule;
+    }
+
     final json = await _apiClient.post(
       '/parents/children',
       token: token,
-      body: {
-        'name': name.trim(),
-        if (grade != null) 'grade': grade,
-        'avatar_type': avatarType,
-      },
+      body: body,
     );
     return Child.fromJson(json);
   }
@@ -53,12 +60,24 @@ class ParentService {
     String? name,
     int? grade,
     String? avatarType,
+    String? contentFilterMode,
+    String? customContentRule,
   }) async {
     final token = await _authService.getFirebaseIdToken();
     final body = <String, dynamic>{};
     if (name != null) body['name'] = name.trim();
     if (grade != null) body['grade'] = grade;
     if (avatarType != null) body['avatar_type'] = avatarType;
+    if (contentFilterMode != null) {
+      body['content_filter_mode'] = contentFilterMode;
+    }
+    if (customContentRule != null) {
+      body['custom_content_rule'] = customContentRule.trim().isEmpty
+          ? null
+          : customContentRule.trim();
+    } else if (contentFilterMode != null && contentFilterMode != 'custom') {
+      body['custom_content_rule'] = null;
+    }
 
     final json = await _apiClient.patch(
       '/parents/children/$childId',

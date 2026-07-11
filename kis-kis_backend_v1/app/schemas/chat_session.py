@@ -8,6 +8,8 @@ from app.schemas.common import BaseSchema
 class ChatSessionCreate(BaseSchema):
     title: str = Field(default="New Chat", max_length=200)
     subject: Optional[str] = Field(None, max_length=100)
+    parent_summary: Optional[str] = Field(None, max_length=4000)
+    safety_notes: Optional[str] = Field(None, max_length=2000)
     is_active: bool = Field(default=True)
 
     @field_validator("title")
@@ -22,6 +24,8 @@ class ChatSessionCreate(BaseSchema):
 class ChatSessionUpdate(BaseSchema):
     title: Optional[str] = Field(None, max_length=200)
     subject: Optional[str] = Field(None, max_length=100)
+    parent_summary: Optional[str] = Field(None, max_length=4000)
+    safety_notes: Optional[str] = Field(None, max_length=2000)
     is_active: Optional[bool] = Field(None)
 
 

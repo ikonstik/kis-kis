@@ -34,11 +34,29 @@ class ChildrenNotifier extends AsyncNotifier<List<Child>> {
     required String name,
     int? grade,
     String avatarType = 'cat',
+    String contentFilterMode = 'school',
+    String? customContentRule,
   }) async {
     final child = await ref.read(parentServiceProvider).createChild(
           name: name,
           grade: grade,
           avatarType: avatarType,
+          contentFilterMode: contentFilterMode,
+          customContentRule: customContentRule,
+        );
+    await refresh();
+    return child;
+  }
+
+  Future<Child> updateChildContentFilter({
+    required String childId,
+    required String contentFilterMode,
+    String? customContentRule,
+  }) async {
+    final child = await ref.read(parentServiceProvider).updateChild(
+          childId,
+          contentFilterMode: contentFilterMode,
+          customContentRule: customContentRule,
         );
     await refresh();
     return child;

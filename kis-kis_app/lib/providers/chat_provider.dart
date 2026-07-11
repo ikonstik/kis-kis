@@ -65,6 +65,8 @@ class ChatState {
 class ChatController extends Notifier<ChatState> {
   late final ChatService _chatService;
   late final ChildSessionService _childSessionService;
+  var _messageRunId = 0;
+  var _stopResponseRequested = false;
 
   @override
   ChatState build() {
@@ -202,6 +204,9 @@ class ChatController extends Notifier<ChatState> {
       clearError: true,
     );
 
+    final runId = ++_messageRunId;
+    _stopResponseRequested = false;
+
     try {
       var replyText = '';
       String? sessionId = state.sessionId;
@@ -213,6 +218,9 @@ class ChatController extends Notifier<ChatState> {
         sessionId: state.sessionId,
         sessionTitle: isNewChat ? 'Новый чат' : null,
       )) {
+        if (_stopResponseRequested || runId != _messageRunId) {
+          break;
+        }
         if (chunk.error != null) {
           throw Exception(chunk.error);
         }
@@ -220,17 +228,30 @@ class ChatController extends Notifier<ChatState> {
           sessionId = chunk.sessionId;
         }
         if (chunk.content.isNotEmpty) {
-          replyText += chunk.content;
-          state = state.copyWith(
-            avatarState: AvatarState.talking,
-            sessionId: sessionId,
-            messages: [
-              ...state.messages.sublist(0, state.messages.length - 1),
-              assistantPlaceholder.copyWith(content: replyText),
-            ],
-          );
+          for (final rune in chunk.content.runes) {
+            if (_stopResponseRequested || runId != _messageRunId) {
+              break;
+            }
+            replyText += String.fromCharCode(rune);
+            state = state.copyWith(
+              avatarState: AvatarState.talking,
+              sessionId: sessionId,
+              messages: [
+                ...state.messages.sublist(0, state.messages.length - 1),
+                assistantPlaceholder.copyWith(content: replyText),
+              ],
+            );
+            await Future<void>.delayed(const Duration(milliseconds: 6));
+          }
+        }
+        if (_stopResponseRequested || runId != _messageRunId) {
+          break;
         }
         if (chunk.done) break;
+      }
+
+      if (_stopResponseRequested || runId != _messageRunId) {
+        return;
       }
 
       state = state.copyWith(
@@ -248,19 +269,10 @@ class ChatController extends Notifier<ChatState> {
 
       if (sessionId != null) {
         try {
-          if (isNewChat) {
-            await _chatService.updateSessionTitle(
-              sessionId: sessionId,
-              title: _buildSessionTitle(replyText, trimmed),
-            );
-          }
-
-          if (isNewChat || state.sessions.every((s) => s.id != sessionId)) {
-            final sessions = await _chatService.fetchSessions(session.childId);
-            state = state.copyWith(sessions: sessions);
-          }
+          final sessions = await _chatService.fetchSessions(session.childId);
+          state = state.copyWith(sessions: sessions);
         } catch (_) {
-          // История чата уже сохранена; ошибка заголовка не должна скрывать ответ.
+          // История чата уже сохранена; ошибка refresh не должна скрывать ответ.
         }
       }
 
@@ -268,6 +280,9 @@ class ChatController extends Notifier<ChatState> {
         state = state.copyWith(avatarState: AvatarState.idle);
       });
     } catch (e) {
+      if (_stopResponseRequested || runId != _messageRunId) {
+        return;
+      }
       state = state.copyWith(
         isSending: false,
         avatarState: AvatarState.idle,
@@ -279,65 +294,27 @@ class ChatController extends Notifier<ChatState> {
     }
   }
 
+  void stopResponse() {
+    if (!state.isSending) return;
+    _stopResponseRequested = true;
+    _messageRunId++;
+
+    final messages = [...state.messages];
+    if (messages.isNotEmpty && messages.last.role == MessageRole.assistant) {
+      messages[messages.length - 1] = messages.last.copyWith(isStreaming: false);
+    }
+
+    state = state.copyWith(
+      isSending: false,
+      avatarState: AvatarState.idle,
+      messages: messages,
+    );
+  }
+
   String _formatError(Object error) {
     if (error is ApiException) return error.message;
     return error.toString();
   }
-
-  String _buildSessionTitle(String assistantReply, String userMessage) {
-    final source = assistantReply.trim().isNotEmpty ? assistantReply : userMessage;
-    final cleaned = source
-        .replaceAll(RegExp(r'[`*_#>\[\]()]'), '')
-        .replaceAll(RegExp(r'^\s*[-•]\s*', multiLine: true), '')
-        .replaceAll(RegExp(r'\b\d+\.\s*'), '')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    if (cleaned.isEmpty) return 'Новый чат';
-
-    final sentence = cleaned
-        .split(RegExp(r'(?<=[.!?])\s+'))
-        .map(_cleanTitleSentence)
-        .firstWhere(
-          (part) => part.split(' ').length >= 3,
-          orElse: () => _cleanTitleSentence(cleaned),
-        );
-
-    final words = sentence
-        .split(' ')
-        .where((word) => word.trim().isNotEmpty)
-        .take(7)
-        .join(' ')
-        .replaceAll(RegExp(r'[,.!?:;]+$'), '')
-        .trim();
-
-    if (words.isEmpty) return 'Новый чат';
-    return _capitalizeTitle(words);
-  }
-
-  String _cleanTitleSentence(String text) {
-    return text
-        .replaceFirst(
-          RegExp(
-            r'^(конечно|хорошо|давай|отлично|смотри|я помогу|да)[,!.\s]+',
-            caseSensitive: false,
-          ),
-          '',
-        )
-        .replaceFirst(
-          RegExp(
-            r'^(вот\s+)?(краткий|подробный)?\s*(ответ|решение|объяснение)[\s:.-]+',
-            caseSensitive: false,
-          ),
-          '',
-        )
-        .trim();
-  }
-
-  String _capitalizeTitle(String text) {
-    if (text.isEmpty) return text;
-    return text[0].toUpperCase() + text.substring(1);
-  }
-
   void reset() {
     state = const ChatState();
   }

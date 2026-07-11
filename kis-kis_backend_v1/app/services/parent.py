@@ -95,6 +95,8 @@ class ParentService(TransactionMixin):
                     "name": child_data.name,
                     "grade": child_data.grade,
                     "avatar_type": child_data.avatar_type,
+                    "content_filter_mode": child_data.content_filter_mode,
+                    "custom_content_rule": child_data.custom_content_rule,
                 }
             )
             child = await self._commit_and_refresh(child)
@@ -173,7 +175,7 @@ class ParentService(TransactionMixin):
             parent = await self._get_parent_by_firebase_uid(firebase_uid)
             await self._get_child_with_owner_check(child_id, parent.id)
 
-            update_dict = update_data.model_dump(exclude_unset=True, exclude_none=True)
+            update_dict = update_data.model_dump(exclude_unset=True)
 
             if not update_dict:
                 child = await self.child_repo.get_by_id(child_id)

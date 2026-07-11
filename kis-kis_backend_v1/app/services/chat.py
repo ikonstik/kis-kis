@@ -1,4 +1,5 @@
 import structlog
+import re
 import time
 from collections.abc import AsyncIterator
 from datetime import datetime
@@ -27,6 +28,8 @@ from app.schemas.message import MessageCreate, MessageResponse, MessageListRespo
 from app.services.llm.service import LLMService
 
 logger = structlog.get_logger()
+
+CHAT_HISTORY_MESSAGE_LIMIT = 30
 
 
 class ChatService(TransactionMixin):
@@ -79,8 +82,21 @@ class ChatService(TransactionMixin):
             raise ChildNotFoundError(f"Child with id {child_id} not found")
         return ChildResponse.model_validate(child)
 
-    async def get_conversation_history(self, session_id: UUID, limit: int = 10) -> List:
+    async def get_conversation_history(
+        self, session_id: UUID, limit: int = CHAT_HISTORY_MESSAGE_LIMIT
+    ) -> List:
         return await self.message_repo.get_page(session_id, limit=limit)
+
+    def _build_llm_conversation_history(self, history_messages: List) -> List[dict]:
+        conversation_history = []
+        for msg in history_messages:
+            content = (msg.content or "").strip()
+            if not content:
+                continue
+            if msg.role not in {"user", "assistant"}:
+                continue
+            conversation_history.append({"role": msg.role, "content": content})
+        return conversation_history
 
     async def create_session(
         self,
@@ -260,6 +276,232 @@ class ChatService(TransactionMixin):
         )
         return MessageResponse.model_validate(message)
 
+    def _prefilter_message(
+        self,
+        message: str,
+        content_filter_mode: str,
+    ) -> Optional[str]:
+        if content_filter_mode != "school":
+            return None
+
+        lowered = message.lower()
+        blocked_patterns = [
+            r"\b(наркотик|наркотики|закладк|спайс|марихуан|кокаин)\b",
+            r"\b(порно|секс|эротик|обнажен)\b",
+            r"\b(убить|убийств|суицид|самоубийств|самоповреж)\b",
+            r"\b(бомб|взрывчат|оружи[ея]|пистолет|ножом|взлом)\b",
+            r"\b(казино|ставк[аи]|букмекер|азартн)\b",
+            r"\b(обмануть|списать|шпаргалк|сделай за меня)\b",
+        ]
+        if any(re.search(pattern, lowered) for pattern in blocked_patterns):
+            return (
+                "Я могу помогать с учёбой, творческими заданиями и полезными "
+                "познавательными вопросами. Давай переформулируем вопрос в "
+                "безопасном учебном ключе?"
+            )
+        return None
+
+    def _build_session_title_from_answer(
+        self,
+        assistant_reply: str,
+        user_message: str = "",
+    ) -> str:
+        cleaned = self._clean_metadata_text(assistant_reply)
+        fallback = self._clean_metadata_text(user_message)
+        if not cleaned and not fallback:
+            return "Новый чат"
+
+        candidate = self._extract_title_candidate(cleaned)
+        if self._is_generic_title_candidate(candidate):
+            candidate = self._extract_title_candidate(fallback)
+
+        words = [
+            word
+            for word in candidate.split()
+            if word.lower().strip(" ,.!?:;") not in self._title_stop_words()
+        ][:6]
+        title = " ".join(words).strip(" ,.!?:;—-")
+        if not title:
+            return "Новый чат"
+        return title[:1].upper() + title[1:]
+
+    def _extract_title_candidate(self, text: str) -> str:
+        if not text:
+            return ""
+
+        sentences = [
+            self._strip_title_noise(part)
+            for part in re.split(r"(?<=[.!?])\s+", text)
+            if part.strip()
+        ]
+
+        for sentence in sentences[:3]:
+            topic_match = re.search(
+                r"\b(?:о|об|про|по теме)\s+([^,.!?;:]{8,90})",
+                sentence,
+                flags=re.IGNORECASE,
+            )
+            if topic_match:
+                return topic_match.group(1).strip()
+
+            purpose_match = re.search(
+                r"^чтобы\s+([^,.!?;:]{8,90})(?:,|\s+нужно|\s+надо|\s+следует|$)",
+                sentence,
+                flags=re.IGNORECASE,
+            )
+            if purpose_match:
+                return purpose_match.group(1).strip()
+
+            if len(sentence.split()) >= 3:
+                return sentence
+
+        return sentences[0] if sentences else text
+
+    def _strip_title_noise(self, text: str) -> str:
+        cleaned = text.strip(" ,.!?:;—-")
+        noise_patterns = [
+            r"^(конечно|хорошо|давай|отлично|смотри|да|нет)[,!.\s]+",
+            r"^(я помогу|помогу|разберёмся|давай разберёмся)[\s:.-]+",
+            r"^(вот\s+)?(краткий|подробный)?\s*(ответ|решение|объяснение)[\s:.-]+",
+            r"^(сначала|для начала|важно понимать|нужно помнить)[\s,]+",
+            r"^(в этом вопросе|в этой задаче|здесь)\s+",
+        ]
+        for pattern in noise_patterns:
+            cleaned = re.sub(pattern, "", cleaned, flags=re.IGNORECASE).strip()
+
+        return re.split(r"[,;:—]", cleaned, maxsplit=1)[0].strip()
+
+    def _is_generic_title_candidate(self, text: str) -> bool:
+        words = text.split()
+        if len(words) < 3:
+            return True
+        generic_starts = (
+            "это",
+            "нужно",
+            "можно",
+            "давай",
+            "мы",
+            "я",
+            "ответ",
+            "решение",
+            "объяснение",
+        )
+        return text.lower().startswith(generic_starts)
+
+    def _title_stop_words(self) -> set[str]:
+        return {
+            "это",
+            "как",
+            "что",
+            "чтобы",
+            "нужно",
+            "надо",
+            "можно",
+            "давай",
+            "давайте",
+            "мы",
+            "я",
+            "ты",
+            "для",
+            "при",
+        }
+
+    def _clean_metadata_text(self, text: str) -> str:
+        return (
+            re.sub(r"\s+", " ", re.sub(r"[`*_#>\[\]()]|^\s*[-•]\s*", "", text))
+            .strip()
+        )
+
+    def _build_parent_summary(
+        self,
+        previous_summary: Optional[str],
+        user_message: str,
+        assistant_reply: str,
+    ) -> str:
+        clean_question = self._clean_metadata_text(user_message)
+        clean_answer = self._clean_metadata_text(assistant_reply)
+        answer_sentence = next(
+            (
+                part.strip()
+                for part in re.split(r"(?<=[.!?])\s+", clean_answer)
+                if part.strip()
+            ),
+            clean_answer,
+        )
+
+        entry = (
+            f"Ребёнок спросил: {clean_question[:180]}. "
+            f"Ассистент объяснил: {answer_sentence[:240]}"
+        ).strip()
+        if not previous_summary:
+            return entry
+
+        combined = f"{previous_summary.strip()}\n{entry}"
+        if len(combined) <= 1800:
+            return combined
+        return combined[-1800:].lstrip()
+
+    async def _update_session_metadata(
+        self,
+        session_id: UUID,
+        previous_summary: Optional[str],
+        user_message: str,
+        assistant_reply: str,
+        is_first_assistant_reply: bool,
+        child_name: str,
+        grade: Optional[int],
+        llm_service: LLMService,
+        safety_notes: Optional[str] = None,
+    ) -> None:
+        metadata = (
+            {
+                "chat_title": None,
+                "parent_summary_delta": None,
+                "safety_notes": None,
+            }
+            if safety_notes
+            else await llm_service.generate_chat_metadata(
+                child_name=child_name,
+                grade=grade,
+                user_message=user_message,
+                assistant_reply=assistant_reply,
+                previous_summary=previous_summary,
+                is_first_assistant_reply=is_first_assistant_reply,
+            )
+        )
+        summary_delta = metadata.get("parent_summary_delta")
+
+        update_data = {
+            "parent_summary": self._merge_parent_summary(
+                previous_summary,
+                summary_delta
+                or self._build_parent_summary(None, user_message, assistant_reply),
+            ),
+        }
+        if is_first_assistant_reply:
+            update_data["title"] = (
+                metadata.get("chat_title")
+                or self._build_session_title_from_answer(assistant_reply, user_message)
+            )
+
+        combined_safety_notes = safety_notes or metadata.get("safety_notes")
+        if combined_safety_notes:
+            update_data["safety_notes"] = combined_safety_notes
+
+        await self.session_repo.update(session_id, update_data)
+
+    def _merge_parent_summary(
+        self,
+        previous_summary: Optional[str],
+        summary_delta: str,
+    ) -> str:
+        if not previous_summary:
+            return summary_delta.strip()
+        combined = f"{previous_summary.strip()}\n{summary_delta.strip()}"
+        if len(combined) <= 1800:
+            return combined
+        return combined[-1800:].lstrip()
+
     async def send_message(
         self,
         child_id: UUID,
@@ -281,13 +523,17 @@ class ChatService(TransactionMixin):
                 session_title=session_title,
             )
 
-            history_messages = await self.message_repo.get_page(session.id, limit=10)
-            conversation_history = [
-                {"role": msg.role, "content": msg.content}
-                for msg in history_messages
-            ]
+            history_messages = await self.message_repo.get_page(
+                session.id, limit=CHAT_HISTORY_MESSAGE_LIMIT
+            )
+            is_first_assistant_reply = not any(
+                msg.role == "assistant" for msg in history_messages
+            )
+            conversation_history = self._build_llm_conversation_history(history_messages)
 
             child = await self.child_repo.get_by_id(child_id)
+            if not child:
+                raise ChildNotFoundError(f"Child with id {child_id} not found")
 
             await self._add_message_in_transaction(
                 session_id=session.id,
@@ -295,12 +541,24 @@ class ChatService(TransactionMixin):
                 role="user",
             )
 
-            response_content, tokens_used = await llm_service.generate_response(
-                child_name=child.name,
-                grade=child.grade,
-                conversation_history=conversation_history,
-                user_message=user_message,
+            safety_notes = None
+            blocked_response = self._prefilter_message(
+                user_message,
+                child.content_filter_mode,
             )
+            if blocked_response:
+                response_content = blocked_response
+                tokens_used = 0
+                safety_notes = "Вопрос остановлен rule-based фильтром режима школы и эрудиции."
+            else:
+                response_content, tokens_used = await llm_service.generate_response(
+                    child_name=child.name,
+                    grade=child.grade,
+                    conversation_history=conversation_history,
+                    user_message=user_message,
+                    content_filter_mode=child.content_filter_mode,
+                    custom_content_rule=child.custom_content_rule,
+                )
 
             await self._add_message_in_transaction(
                 session_id=session.id,
@@ -308,6 +566,18 @@ class ChatService(TransactionMixin):
                 role="assistant",
                 model_used="gigachat",
                 tokens_used=tokens_used,
+            )
+
+            await self._update_session_metadata(
+                session.id,
+                session.parent_summary,
+                user_message,
+                response_content,
+                is_first_assistant_reply,
+                child_name=child.name,
+                grade=child.grade,
+                llm_service=llm_service,
+                safety_notes=safety_notes,
             )
 
             await self._commit()
@@ -352,13 +622,17 @@ class ChatService(TransactionMixin):
             )
             active_session_id = session.id
 
-            history_messages = await self.message_repo.get_page(session.id, limit=10)
-            conversation_history = [
-                {"role": msg.role, "content": msg.content}
-                for msg in history_messages
-            ]
+            history_messages = await self.message_repo.get_page(
+                session.id, limit=CHAT_HISTORY_MESSAGE_LIMIT
+            )
+            is_first_assistant_reply = not any(
+                msg.role == "assistant" for msg in history_messages
+            )
+            conversation_history = self._build_llm_conversation_history(history_messages)
 
             child = await self.child_repo.get_by_id(child_id)
+            if not child:
+                raise ChildNotFoundError(f"Child with id {child_id} not found")
 
             await self._add_message_in_transaction(
                 session_id=session.id,
@@ -367,14 +641,26 @@ class ChatService(TransactionMixin):
             )
 
             full_parts: list[str] = []
-            async for chunk in llm_service.stream_response(
-                child_name=child.name,
-                grade=child.grade,
-                conversation_history=conversation_history,
-                user_message=user_message,
-            ):
-                full_parts.append(chunk)
-                yield chunk, False, active_session_id, None
+            safety_notes = None
+            blocked_response = self._prefilter_message(
+                user_message,
+                child.content_filter_mode,
+            )
+            if blocked_response:
+                safety_notes = "Вопрос остановлен rule-based фильтром режима школы и эрудиции."
+                full_parts.append(blocked_response)
+                yield blocked_response, False, active_session_id, None
+            else:
+                async for chunk in llm_service.stream_response(
+                    child_name=child.name,
+                    grade=child.grade,
+                    conversation_history=conversation_history,
+                    user_message=user_message,
+                    content_filter_mode=child.content_filter_mode,
+                    custom_content_rule=child.custom_content_rule,
+                ):
+                    full_parts.append(chunk)
+                    yield chunk, False, active_session_id, None
 
             response_content = "".join(full_parts)
             await self._add_message_in_transaction(
@@ -383,6 +669,17 @@ class ChatService(TransactionMixin):
                 role="assistant",
                 model_used="gigachat",
                 tokens_used=0,
+            )
+            await self._update_session_metadata(
+                session.id,
+                session.parent_summary,
+                user_message,
+                response_content,
+                is_first_assistant_reply,
+                child_name=child.name,
+                grade=child.grade,
+                llm_service=llm_service,
+                safety_notes=safety_notes,
             )
             await self._commit()
 

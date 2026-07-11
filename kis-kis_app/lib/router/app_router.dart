@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -13,6 +15,16 @@ import '../screens/welcome_screen.dart';
 import '../services/auth_service.dart';
 import '../services/child_session_service.dart';
 
+Future<T?> _readWithTimeout<T>(Future<T> future) async {
+  try {
+    return await future.timeout(const Duration(seconds: 2));
+  } on TimeoutException {
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
 final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: '/',
@@ -21,8 +33,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final authService = ref.read(authServiceProvider);
       final childSessionService = ref.read(childSessionServiceProvider);
 
-      final role = await authService.loadRole();
-      final childSession = await childSessionService.loadSession();
+      final role = await _readWithTimeout(authService.loadRole());
+      final childSession =
+          await _readWithTimeout(childSessionService.loadSession());
       final firebaseUser = authService.currentFirebaseUser;
 
       final isWelcome = path == '/';

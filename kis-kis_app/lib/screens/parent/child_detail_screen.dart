@@ -19,6 +19,7 @@ class ChildDetailScreen extends ConsumerStatefulWidget {
 class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
   String? _token;
   bool _isLoadingToken = false;
+  bool _isSavingFilter = false;
   String? _error;
 
   Child? _findChild(List<Child> children) {
@@ -66,6 +67,74 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
     if (mounted) context.pop();
   }
 
+  Future<void> _showFilterSettingsDialog(Child child) async {
+    final ruleController = TextEditingController(text: child.customContentRule ?? '');
+
+    final result = await showDialog<String?>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Кастомное условие'),
+          content: TextField(
+            controller: ruleController,
+            minLines: 4,
+            maxLines: 7,
+            decoration: const InputDecoration(
+              labelText: 'Условие для системного промпта',
+              hintText: 'Например: отвечать только про математику и чтение',
+              alignLabelWithHint: true,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Отмена'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, ''),
+              child: const Text('Очистить'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final rule = ruleController.text.trim();
+                if (rule.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Введите кастомное условие или нажмите очистить'),
+                    ),
+                  );
+                  return;
+                }
+                Navigator.pop(context, rule);
+              },
+              child: const Text('Сохранить'),
+            ),
+          ],
+        );
+      },
+    );
+
+    ruleController.dispose();
+    if (result == null || !mounted) return;
+
+    setState(() {
+      _isSavingFilter = true;
+      _error = null;
+    });
+    try {
+      final rule = result.trim();
+      await ref.read(childrenProvider.notifier).updateChildContentFilter(
+            childId: child.id,
+            contentFilterMode: rule.isEmpty ? 'school' : 'custom',
+            customContentRule: rule.isEmpty ? null : rule,
+          );
+    } catch (e) {
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _isSavingFilter = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final childrenAsync = ref.watch(childrenProvider);
@@ -93,6 +162,43 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text('${child.avatarLabel} · ${child.gradeLabel}'),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Кастомное условие ассистента',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      if (child.customContentRule != null &&
+                          child.customContentRule!.isNotEmpty)
+                        Text(
+                          child.customContentRule!,
+                          style: TextStyle(color: Colors.grey.shade700),
+                        )
+                      else
+                        Text(
+                          'Кастомное условие не задано',
+                          style: TextStyle(color: Colors.grey.shade600),
+                        ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: _isSavingFilter
+                            ? null
+                            : () => _showFilterSettingsDialog(child),
+                        icon: const Icon(Icons.tune),
+                        label: Text(
+                          _isSavingFilter ? 'Сохранение...' : 'Добавить условие',
+                        ),
+                      ),
                     ],
                   ),
                 ),

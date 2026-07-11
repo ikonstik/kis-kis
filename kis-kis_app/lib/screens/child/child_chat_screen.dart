@@ -88,16 +88,6 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
         title: Text('Привет, $childName!'),
         actions: [
           IconButton(
-            onPressed: chatState.isSending
-                ? null
-                : () {
-                    ref.read(chatControllerProvider.notifier).startNewChat();
-                    _scrollToBottom();
-                  },
-            icon: const Icon(Icons.add_comment_outlined),
-            tooltip: 'Новый чат',
-          ),
-          IconButton(
             onPressed: _logout,
             icon: const Icon(Icons.logout),
             tooltip: 'Выйти',
@@ -173,9 +163,22 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  FloatingActionButton.small(
-                    onPressed: chatState.isSending ? null : _send,
-                    child: const Icon(Icons.send),
+                  if (chatState.isSending) ...[
+                    IconButton.filledTonal(
+                      onPressed: () {
+                        ref.read(chatControllerProvider.notifier).stopResponse();
+                      },
+                      icon: const Icon(Icons.stop),
+                      tooltip: 'Остановить ответ',
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Opacity(
+                    opacity: chatState.isSending ? 0.35 : 1,
+                    child: FloatingActionButton.small(
+                      onPressed: chatState.isSending ? null : _send,
+                      child: const Icon(Icons.send),
+                    ),
                   ),
                 ],
               ),

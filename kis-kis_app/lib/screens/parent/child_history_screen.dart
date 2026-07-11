@@ -18,7 +18,7 @@ class ChildHistoryScreen extends ConsumerStatefulWidget {
 }
 
 class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
-  final _scrollController = ScrollController();
+  final _messagesScrollController = ScrollController();
   final _sessionScrollController = ScrollController();
   List<ChatSession> _sessions = [];
   ChatSession? _selectedSession;
@@ -39,15 +39,17 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _messagesScrollController.dispose();
     _sessionScrollController.dispose();
     super.dispose();
   }
 
-  void _scrollToBottom() {
+  void _scrollMessagesToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      if (_messagesScrollController.hasClients) {
+        _messagesScrollController.jumpTo(
+          _messagesScrollController.position.maxScrollExtent,
+        );
       }
     });
   }
@@ -87,13 +89,136 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
         _messages = page.messages;
         _loadingMessages = false;
       });
-      _scrollToBottom();
+      _scrollMessagesToBottom();
     } catch (e) {
       setState(() {
         _error = e.toString();
         _loadingMessages = false;
       });
     }
+  }
+
+  void _showSummarySheet() {
+    final summary = _selectedSession?.parentSummary?.trim();
+    final safetyNotes = _selectedSession?.safetyNotes?.trim();
+    final hasSummary = summary != null && summary.isNotEmpty;
+    final hasSafetyNotes = safetyNotes != null && safetyNotes.isNotEmpty;
+    final sessionTitle = _selectedSession?.title ?? 'Чат';
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) {
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              top: 8,
+              bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+            ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(context).size.height * 0.7,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Короткая сводка',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    sessionTitle,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                  ),
+                  const SizedBox(height: 16),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (hasSummary)
+                            Text(summary)
+                          else
+                            Text(
+                              'Сводка по этому чату пока не сформирована.',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
+                            ),
+                          if (hasSafetyNotes) ...[
+                            const SizedBox(height: 16),
+                            Text(
+                              'Заметки о безопасности',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(
+                                    color:
+                                        Theme.of(context).colorScheme.error,
+                                  ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              safetyNotes,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildMessagesPanel(BuildContext context) {
+    if (_loadingMessages) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (_messages.isEmpty) {
+      return Center(
+        child: Text(
+          _selectedSession == null ? 'Чатов пока нет' : 'Сообщений пока нет',
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+        ),
+      );
+    }
+
+    return Scrollbar(
+      controller: _messagesScrollController,
+      thumbVisibility: true,
+      child: ListView.separated(
+        controller: _messagesScrollController,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        itemCount: _messages.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (context, index) {
+          return ChatBubble(message: _messages[index]);
+        },
+      ),
+    );
   }
 
   @override
@@ -147,23 +272,27 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
                 if (_error != null)
                   Padding(
                     padding: const EdgeInsets.all(12),
-                    child: Text(_error!, style: const TextStyle(color: Colors.red)),
+                    child: Text(
+                      _error!,
+                      style: const TextStyle(color: Colors.red),
+                    ),
                   ),
-                Expanded(
-                  child: _loadingMessages
-                      ? const Center(child: CircularProgressIndicator())
-                      : _messages.isEmpty
-                          ? const Center(child: Text('Сообщений пока нет'))
-                          : ListView.separated(
-                              controller: _scrollController,
-                              padding: const EdgeInsets.all(16),
-                              itemCount: _messages.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 12),
-                              itemBuilder: (context, index) {
-                                return ChatBubble(message: _messages[index]);
-                              },
-                            ),
+                Expanded(child: _buildMessagesPanel(context)),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                  child: SafeArea(
+                    top: false,
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed:
+                            _selectedSession == null ? null : _showSummarySheet,
+                        icon: const Icon(Icons.summarize_outlined),
+                        label: const Text('Посмотреть короткую сводку'),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),

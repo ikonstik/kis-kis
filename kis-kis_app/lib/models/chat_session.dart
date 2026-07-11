@@ -4,6 +4,8 @@ class ChatSession {
     required this.childId,
     required this.title,
     this.subject,
+    this.parentSummary,
+    this.safetyNotes,
     required this.isActive,
     required this.createdAt,
     required this.updatedAt,
@@ -15,6 +17,8 @@ class ChatSession {
       childId: json['child_id'] as String,
       title: json['title'] as String,
       subject: json['subject'] as String?,
+      parentSummary: json['parent_summary'] as String?,
+      safetyNotes: json['safety_notes'] as String?,
       isActive: json['is_active'] as bool? ?? false,
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
@@ -25,6 +29,8 @@ class ChatSession {
   final String childId;
   final String title;
   final String? subject;
+  final String? parentSummary;
+  final String? safetyNotes;
   final bool isActive;
   final DateTime createdAt;
   final DateTime updatedAt;
