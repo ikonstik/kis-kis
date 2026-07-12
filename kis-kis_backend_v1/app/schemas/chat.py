@@ -26,6 +26,9 @@ class StreamChunk(BaseSchema):
     tokens_used: Optional[int] = Field(None)
     model_used: Optional[str] = Field(None)
     error: Optional[str] = Field(None)
+    session_title: Optional[str] = Field(None, max_length=200)
+    parent_summary: Optional[str] = Field(None, max_length=4000)
+    safety_notes: Optional[str] = Field(None, max_length=2000)
 
 
 class LLMRequest(BaseSchema):

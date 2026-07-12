@@ -142,6 +142,9 @@ class StreamChunk {
     this.tokensUsed,
     this.modelUsed,
     this.error,
+    this.sessionTitle,
+    this.parentSummary,
+    this.safetyNotes,
   });
 
   factory StreamChunk.fromJson(Map<String, dynamic> json) {
@@ -152,6 +155,9 @@ class StreamChunk {
       tokensUsed: json['tokens_used'] as int?,
       modelUsed: json['model_used'] as String?,
       error: json['error'] as String?,
+      sessionTitle: json['session_title'] as String?,
+      parentSummary: json['parent_summary'] as String?,
+      safetyNotes: json['safety_notes'] as String?,
     );
   }
 
@@ -161,4 +167,7 @@ class StreamChunk {
   final int? tokensUsed;
   final String? modelUsed;
   final String? error;
+  final String? sessionTitle;
+  final String? parentSummary;
+  final String? safetyNotes;
 }

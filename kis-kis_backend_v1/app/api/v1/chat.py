@@ -196,7 +196,13 @@ async def send_message_stream(
 
     async def event_generator():
         try:
-            async for chunk, done, session_id, tokens_used in chat_service.stream_message(
+            async for (
+                chunk,
+                done,
+                session_id,
+                tokens_used,
+                session_metadata,
+            ) in chat_service.stream_message(
                 child_id=body.child_id,
                 access=access,
                 user_message=body.message,
@@ -205,11 +211,15 @@ async def send_message_stream(
                 session_title=body.session_title,
             ):
                 if done:
+                    metadata = session_metadata or {}
                     payload = StreamChunk(
                         done=True,
                         session_id=session_id,
                         tokens_used=tokens_used,
                         model_used="gigachat",
+                        session_title=metadata.get("title"),
+                        parent_summary=metadata.get("parent_summary"),
+                        safety_notes=metadata.get("safety_notes"),
                     )
                 else:
                     payload = StreamChunk(content=chunk, done=False, session_id=session_id)

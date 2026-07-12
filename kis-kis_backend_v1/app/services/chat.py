@@ -3,7 +3,7 @@ import re
 import time
 from collections.abc import AsyncIterator
 from datetime import datetime
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -452,7 +452,7 @@ class ChatService(TransactionMixin):
         grade: Optional[int],
         llm_service: LLMService,
         safety_notes: Optional[str] = None,
-    ) -> None:
+    ) -> Dict[str, str]:
         metadata = (
             {
                 "chat_title": None,
@@ -489,6 +489,7 @@ class ChatService(TransactionMixin):
             update_data["safety_notes"] = combined_safety_notes
 
         await self.session_repo.update(session_id, update_data)
+        return update_data
 
     def _merge_parent_summary(
         self,
@@ -607,7 +608,7 @@ class ChatService(TransactionMixin):
         llm_service: LLMService,
         session_id: Optional[UUID] = None,
         session_title: Optional[str] = None,
-    ) -> AsyncIterator[Tuple[str, bool, Optional[UUID], Optional[int]]]:
+    ) -> AsyncIterator[Tuple[str, bool, Optional[UUID], Optional[int], Optional[Dict[str, str]]]]:
         active_session_id: Optional[UUID] = None
         tokens_used = 0
 
@@ -649,7 +650,7 @@ class ChatService(TransactionMixin):
             if blocked_response:
                 safety_notes = "Вопрос остановлен rule-based фильтром режима школы и эрудиции."
                 full_parts.append(blocked_response)
-                yield blocked_response, False, active_session_id, None
+                yield blocked_response, False, active_session_id, None, None
             else:
                 async for chunk in llm_service.stream_response(
                     child_name=child.name,
@@ -660,7 +661,7 @@ class ChatService(TransactionMixin):
                     custom_content_rule=child.custom_content_rule,
                 ):
                     full_parts.append(chunk)
-                    yield chunk, False, active_session_id, None
+                    yield chunk, False, active_session_id, None, None
 
             response_content = "".join(full_parts)
             await self._add_message_in_transaction(
@@ -670,7 +671,7 @@ class ChatService(TransactionMixin):
                 model_used="gigachat",
                 tokens_used=0,
             )
-            await self._update_session_metadata(
+            session_metadata = await self._update_session_metadata(
                 session.id,
                 session.parent_summary,
                 user_message,
@@ -683,7 +684,7 @@ class ChatService(TransactionMixin):
             )
             await self._commit()
 
-            yield "", True, active_session_id, tokens_used
+            yield "", True, active_session_id, tokens_used, session_metadata
 
         except (UserNotFoundError, ChildNotFoundError, ChatSessionNotFoundError):
             await self._rollback()

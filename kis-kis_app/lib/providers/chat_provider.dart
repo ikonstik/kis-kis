@@ -211,6 +211,7 @@ class ChatController extends Notifier<ChatState> {
       var replyText = '';
       String? sessionId = state.sessionId;
       final isNewChat = sessionId == null;
+      StreamChunk? doneChunk;
 
       await for (final chunk in _chatService.sendMessageStream(
         childId: session.childId,
@@ -247,17 +248,32 @@ class ChatController extends Notifier<ChatState> {
         if (_stopResponseRequested || runId != _messageRunId) {
           break;
         }
-        if (chunk.done) break;
+        if (chunk.done) {
+          doneChunk = chunk;
+          break;
+        }
       }
 
       if (_stopResponseRequested || runId != _messageRunId) {
         return;
       }
 
+      final updatedSessions = sessionId != null && doneChunk != null
+          ? _upsertSessionFromChunk(
+              sessions: state.sessions,
+              childId: session.childId,
+              sessionId: sessionId,
+              sessionTitle: doneChunk.sessionTitle,
+              parentSummary: doneChunk.parentSummary,
+              safetyNotes: doneChunk.safetyNotes,
+            )
+          : state.sessions;
+
       state = state.copyWith(
         isSending: false,
         sessionId: sessionId,
         avatarState: AvatarState.happy,
+        sessions: updatedSessions,
         messages: [
           ...state.messages.sublist(0, state.messages.length - 1),
           assistantPlaceholder.copyWith(
@@ -266,15 +282,6 @@ class ChatController extends Notifier<ChatState> {
           ),
         ],
       );
-
-      if (sessionId != null) {
-        try {
-          final sessions = await _chatService.fetchSessions(session.childId);
-          state = state.copyWith(sessions: sessions);
-        } catch (_) {
-          // История чата уже сохранена; ошибка refresh не должна скрывать ответ.
-        }
-      }
 
       Future.delayed(const Duration(seconds: 2), () {
         state = state.copyWith(avatarState: AvatarState.idle);
@@ -315,6 +322,52 @@ class ChatController extends Notifier<ChatState> {
     if (error is ApiException) return error.message;
     return error.toString();
   }
+
+  List<ChatSession> _upsertSessionFromChunk({
+    required List<ChatSession> sessions,
+    required String childId,
+    required String sessionId,
+    String? sessionTitle,
+    String? parentSummary,
+    String? safetyNotes,
+  }) {
+    final now = DateTime.now();
+    final index = sessions.indexWhere((session) => session.id == sessionId);
+    if (index >= 0) {
+      final existing = sessions[index];
+      final updated = ChatSession(
+        id: existing.id,
+        childId: existing.childId,
+        title: sessionTitle ?? existing.title,
+        subject: existing.subject,
+        parentSummary: parentSummary ?? existing.parentSummary,
+        safetyNotes: safetyNotes ?? existing.safetyNotes,
+        isActive: existing.isActive,
+        createdAt: existing.createdAt,
+        updatedAt: now,
+      );
+      return [
+        ...sessions.sublist(0, index),
+        updated,
+        ...sessions.sublist(index + 1),
+      ];
+    }
+
+    return [
+      ChatSession(
+        id: sessionId,
+        childId: childId,
+        title: sessionTitle ?? 'Новый чат',
+        parentSummary: parentSummary,
+        safetyNotes: safetyNotes,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      ),
+      ...sessions,
+    ];
+  }
+
   void reset() {
     state = const ChatState();
   }
