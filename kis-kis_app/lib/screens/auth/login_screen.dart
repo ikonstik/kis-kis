@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../services/auth_service.dart';
+import '../../widgets/auth_field_decoration.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -19,11 +20,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _isLoading = false;
   String? _error;
 
+  final _emailFocusNode = FocusNode();
+  final _passwordFocusNode = FocusNode();
+
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _emailFocusNode.dispose();
+    _passwordFocusNode.dispose();
     super.dispose();
+  }
+
+  void _fieldFocusChange(BuildContext context, FocusNode current, FocusNode next) {
+    current.unfocus();
+    FocusScope.of(context).requestFocus(next);
   }
 
   Future<void> _submit() async {
@@ -74,17 +85,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 TextFormField(
+                  focusNode: _emailFocusNode,
+                  autofocus: true,
+                  onFieldSubmitted: (_) => _fieldFocusChange(context, _emailFocusNode, _passwordFocusNode),
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(labelText: 'Email'),
+                  decoration: authFieldDecoration(
+                    labelText: 'Email',
+                    prefixIcon: Icons.email,
+                    onClear: () => _emailController.clear(),
+                  ),
                   validator: (v) =>
                       v == null || v.trim().isEmpty ? 'Введите email' : null,
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
+                  focusNode: _passwordFocusNode,
+                  onFieldSubmitted: (_) => _submit(),
                   controller: _passwordController,
                   obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Пароль'),
+                  decoration: authFieldDecoration(
+                    labelText: 'Пароль',
+                    prefixIcon: Icons.lock,
+                    onClear: () => _passwordController.clear(),
+                  ),
                   validator: (v) =>
                       v == null || v.length < 6 ? 'Минимум 6 символов' : null,
                 ),
@@ -103,6 +127,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         )
                       : const Text('Войти'),
                 ),
+                const SizedBox(height: 10),
                 TextButton(
                   onPressed: () => context.push('/register'),
                   child: const Text('Создать аккаунт'),
