@@ -47,9 +47,12 @@ class CatAvatar extends ConsumerStatefulWidget {
 
 class _CatAvatarState extends ConsumerState<CatAvatar> {
   Artboard? _riveArtboard;
+  SimpleAnimation? _idleAnimation;
   SimpleAnimation? _typingAnimation;
+  SimpleAnimation? _purrAnimation;
   OneShotAnimation? _meowAnimation;
   bool _riveAvailable = false;
+  bool _manualPurring = false;
 
   @override
   void initState() {
@@ -79,19 +82,13 @@ class _CatAvatarState extends ConsumerState<CatAvatar> {
     try {
       final file = await RiveFile.asset('assets/rive/cat_avatar.riv');
       final artboard = file.mainArtboard;
-      artboard.addController(SimpleAnimation('Idle'));
-      final typingAnimation = SimpleAnimation(
-        'Cat Purring clip',
-        autoplay: false,
-      );
-      if (artboard.addController(typingAnimation)) {
-        _typingAnimation = typingAnimation;
+
+      if (widget.enableManualGestures) {
+        _configureInteractiveArtboard(artboard);
+      } else {
+        _configureChatArtboard(artboard);
       }
-      _meowAnimation = OneShotAnimation(
-        'Meow',
-        autoplay: false,
-      );
-      artboard.addController(_meowAnimation!);
+
       if (mounted) {
         setState(() {
           _riveArtboard = artboard;
@@ -108,6 +105,38 @@ class _CatAvatarState extends ConsumerState<CatAvatar> {
     }
   }
 
+  void _configureInteractiveArtboard(Artboard artboard) {
+    _idleAnimation = SimpleAnimation('Idle');
+    artboard.addController(_idleAnimation!);
+
+    for (final name in ['Purr9', 'Cat Purring clip']) {
+      final purrAnimation = SimpleAnimation(name, autoplay: false);
+      if (artboard.addController(purrAnimation)) {
+        _purrAnimation = purrAnimation;
+        break;
+      }
+    }
+
+    _meowAnimation = OneShotAnimation('Meow', autoplay: false);
+    artboard.addController(_meowAnimation!);
+  }
+
+  void _configureChatArtboard(Artboard artboard) {
+    _idleAnimation = SimpleAnimation('Idle');
+    artboard.addController(_idleAnimation!);
+
+    final typingAnimation = SimpleAnimation(
+      'Cat Purring clip',
+      autoplay: false,
+    );
+    if (artboard.addController(typingAnimation)) {
+      _typingAnimation = typingAnimation;
+    }
+
+    _meowAnimation = OneShotAnimation('Meow', autoplay: false);
+    artboard.addController(_meowAnimation!);
+  }
+
   void _fireMeow() {
     final animation = _meowAnimation;
     if (animation == null) return;
@@ -120,13 +149,29 @@ class _CatAvatarState extends ConsumerState<CatAvatar> {
     final animation = _typingAnimation;
     if (animation == null) return;
     animation.isActive = isTyping;
+    if (isTyping) {
+      _idleAnimation?.isActive = false;
+    } else if (!_manualPurring) {
+      _idleAnimation?.isActive = true;
+    }
   }
 
-  void _startPurr() => _setTypingAnimation(true);
+  void _startPurr() {
+    final purr = _purrAnimation;
+    if (purr == null) return;
+
+    _manualPurring = true;
+    _idleAnimation?.isActive = false;
+    purr.isActive = true;
+  }
 
   void _stopPurr() {
+    if (!_manualPurring) return;
+
+    _manualPurring = false;
+    _purrAnimation?.isActive = false;
     if (widget.state != AvatarState.talking) {
-      _setTypingAnimation(false);
+      _idleAnimation?.isActive = true;
     }
   }
 
@@ -145,6 +190,9 @@ class _CatAvatarState extends ConsumerState<CatAvatar> {
         break;
       case AvatarState.idle:
         _setTypingAnimation(false);
+        if (!_manualPurring) {
+          _idleAnimation?.isActive = true;
+        }
         break;
     }
   }
