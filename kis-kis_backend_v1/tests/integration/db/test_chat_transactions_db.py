@@ -1,9 +1,7 @@
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-
-pytestmark = pytest.mark.db
 from sqlalchemy import select
 
 from app.core.chat_access import ChatAccess
@@ -13,6 +11,8 @@ from app.repositories.child_repo import ChildRepository
 from app.repositories.user_repo import UserRepository
 from app.services.chat import ChatService
 from app.services.llm.service import LLMService
+
+pytestmark = pytest.mark.db
 
 
 @pytest.mark.asyncio
@@ -34,11 +34,18 @@ async def test_send_message_commits_user_and_assistant_messages(db_session):
 
     llm_mock = AsyncMock(spec=LLMService)
     llm_mock.generate_response = AsyncMock(return_value=("Ответ ИИ", 42))
+    llm_mock.generate_chat_metadata = AsyncMock(
+        return_value={
+            "chat_title": None,
+            "parent_summary_delta": None,
+            "safety_notes": None,
+        }
+    )
 
     chat_service = ChatService(db_session)
     access = ChatAccess(firebase_uid=parent.firebase_uid)
 
-    reply, session_id, tokens_used, _ = await chat_service.send_message(
+    reply, session_id, tokens_used, _, _ = await chat_service.send_message(
         child_id=child.id,
         access=access,
         user_message="2+2?",

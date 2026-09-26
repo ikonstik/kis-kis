@@ -2,8 +2,7 @@ import structlog
 import re
 import time
 from collections.abc import AsyncIterator
-from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +12,7 @@ from app.core.exceptions import (
     UserNotFoundError,
     ChildNotFoundError,
     ChatSessionNotFoundError,
+    AssignmentNotFoundError,
     DatabaseError,
 )
 from app.core.datetime_utils import utc_now
@@ -24,7 +24,9 @@ from app.repositories.message_repo import MessageRepository
 from app.schemas.chat_session import ChatSessionCreate, ChatSessionResponse
 from app.schemas.chat_session import ChatSessionUpdate
 from app.schemas.child import ChildResponse
+from app.schemas.assignment import AssignmentProgressResponse
 from app.schemas.message import MessageCreate, MessageResponse, MessageListResponse
+from app.services.assignment import AssignmentService
 from app.services.llm.service import LLMService
 
 logger = structlog.get_logger()
@@ -39,6 +41,7 @@ class ChatService(TransactionMixin):
         self.child_repo = ChildRepository(db)
         self.session_repo = ChatSessionRepository(db)
         self.message_repo = MessageRepository(db)
+        self.assignment_service = AssignmentService(db)
 
     async def _verify_child_access(
         self,
@@ -51,6 +54,8 @@ class ChatService(TransactionMixin):
             child = await self.child_repo.get_by_id(child_id)
             if not child:
                 raise ChildNotFoundError(f"Child with id {child_id} not found")
+            if child.token_version != access.child_token_version:
+                raise ChildNotFoundError("Child session is no longer valid")
             return
 
         parent = await self.user_repo.get_by_firebase_uid(access.firebase_uid)
@@ -111,13 +116,17 @@ class ChatService(TransactionMixin):
         try:
             await self._verify_child_access(child_id, access)
 
-            active_session = await self.session_repo.get_active_by_child_id(child_id)
+            create_dict = session_data.model_dump(exclude_unset=True)
+            kind = create_dict.get("kind") or "chat"
+            active_session = await self.session_repo.get_active_by_child_id(
+                child_id, kind=kind
+            )
             if active_session:
                 await self.session_repo.update(active_session.id, {"is_active": False})
 
-            create_dict = session_data.model_dump(exclude_unset=True)
             create_dict["child_id"] = child_id
             create_dict["is_active"] = True
+            create_dict["kind"] = kind
 
             session = await self.session_repo.create(create_dict)
             session = await self._commit_and_refresh(session)
@@ -143,13 +152,14 @@ class ChatService(TransactionMixin):
         access: ChatAccess,
         limit: int = 20,
         offset: int = 0,
+        kind: str = "chat",
     ) -> Tuple[List[ChatSessionResponse], int, bool]:
-        logger.info("Fetching chat sessions", child_id=str(child_id))
+        logger.info("Fetching chat sessions", child_id=str(child_id), kind=kind)
 
         try:
             await self._verify_child_access(child_id, access)
             sessions, total = await self.session_repo.get_by_child_id_paginated(
-                child_id, limit=limit, offset=offset
+                child_id, limit=limit, offset=offset, kind=kind
             )
             has_more = offset + len(sessions) < total
 
@@ -231,7 +241,9 @@ class ChatService(TransactionMixin):
                 session_data = ChatSessionCreate(title=session_title)
                 return await self.create_session(child_id, access, session_data)
 
-            active_session = await self.session_repo.get_active_by_child_id(child_id)
+            active_session = await self.session_repo.get_active_by_child_id(
+                child_id, kind="chat"
+            )
             if active_session:
                 return ChatSessionResponse.model_validate(active_session)
 
@@ -511,7 +523,7 @@ class ChatService(TransactionMixin):
         llm_service: LLMService,
         session_id: Optional[UUID] = None,
         session_title: Optional[str] = None,
-    ) -> Tuple[str, UUID, int, int]:
+    ) -> Tuple[str, UUID, int, int, Optional[Dict[str, Any]]]:
         start_time = time.time()
 
         try:
@@ -523,6 +535,15 @@ class ChatService(TransactionMixin):
                 session_id=session_id,
                 session_title=session_title,
             )
+            if session.kind == "assignment":
+                reply, sid, meta = await self.assignment_service.submit_answer(
+                    child_id=child_id,
+                    session_id=session.id,
+                    user_message=user_message,
+                    llm_service=llm_service,
+                )
+                processing_time_ms = int((time.time() - start_time) * 1000)
+                return reply, sid, 0, processing_time_ms, meta
 
             history_messages = await self.message_repo.get_page(
                 session.id, limit=CHAT_HISTORY_MESSAGE_LIMIT
@@ -590,9 +611,14 @@ class ChatService(TransactionMixin):
                 tokens_used=tokens_used,
             )
 
-            return response_content, session.id, tokens_used, processing_time_ms
+            return response_content, session.id, tokens_used, processing_time_ms, None
 
-        except (UserNotFoundError, ChildNotFoundError, ChatSessionNotFoundError):
+        except (
+            UserNotFoundError,
+            ChildNotFoundError,
+            ChatSessionNotFoundError,
+            AssignmentNotFoundError,
+        ):
             await self._rollback()
             raise
         except Exception as e:
@@ -608,7 +634,7 @@ class ChatService(TransactionMixin):
         llm_service: LLMService,
         session_id: Optional[UUID] = None,
         session_title: Optional[str] = None,
-    ) -> AsyncIterator[Tuple[str, bool, Optional[UUID], Optional[int], Optional[Dict[str, str]]]]:
+    ) -> AsyncIterator[Tuple[str, bool, Optional[UUID], Optional[int], Optional[Dict[str, Any]]]]:
         active_session_id: Optional[UUID] = None
         tokens_used = 0
 
@@ -622,6 +648,16 @@ class ChatService(TransactionMixin):
                 session_title=session_title,
             )
             active_session_id = session.id
+            if session.kind == "assignment":
+                reply, sid, meta = await self.assignment_service.submit_answer(
+                    child_id=child_id,
+                    session_id=session.id,
+                    user_message=user_message,
+                    llm_service=llm_service,
+                )
+                yield reply, False, sid, None, None
+                yield "", True, sid, 0, meta
+                return
 
             history_messages = await self.message_repo.get_page(
                 session.id, limit=CHAT_HISTORY_MESSAGE_LIMIT
@@ -686,13 +722,39 @@ class ChatService(TransactionMixin):
 
             yield "", True, active_session_id, tokens_used, session_metadata
 
-        except (UserNotFoundError, ChildNotFoundError, ChatSessionNotFoundError):
+        except (
+            UserNotFoundError,
+            ChildNotFoundError,
+            ChatSessionNotFoundError,
+            AssignmentNotFoundError,
+        ):
             await self._rollback()
             raise
         except Exception as e:
             await self._rollback()
             logger.error("Failed to stream message", error=str(e), exc_info=True)
             raise DatabaseError(f"Failed to stream message: {e}") from e
+
+    async def get_assignment_progress(
+        self,
+        child_id: UUID,
+        session_id: UUID,
+        access: ChatAccess,
+    ) -> AssignmentProgressResponse:
+        await self._verify_child_access(child_id, access)
+        return await self.assignment_service.get_progress(child_id, session_id)
+
+    async def skip_assignment_task(
+        self,
+        child_id: UUID,
+        session_id: UUID,
+        access: ChatAccess,
+        llm_service: LLMService,
+    ) -> Tuple[str, AssignmentProgressResponse, dict]:
+        await self._verify_child_access(child_id, access)
+        return await self.assignment_service.skip_current_task(
+            child_id, session_id, llm_service
+        )
 
     async def get_messages(
         self,

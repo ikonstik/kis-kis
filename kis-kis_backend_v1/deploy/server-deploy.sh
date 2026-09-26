@@ -18,7 +18,8 @@ grep -q '^APP_ENV=' .env || echo 'APP_ENV=production' >> .env
 sed -i 's/^APP_ENV=.*/APP_ENV=production/' .env 2>/dev/null || true
 
 grep -q '^ENABLE_API_DOCS=' .env || echo 'ENABLE_API_DOCS=true' >> .env
-grep -q '^UVICORN_WORKERS=' .env || echo 'UVICORN_WORKERS=2' >> .env
+grep -q '^UVICORN_WORKERS=' .env || echo 'UVICORN_WORKERS=1' >> .env
+sed -i 's/^UVICORN_WORKERS=.*/UVICORN_WORKERS=1/' .env 2>/dev/null || true
 grep -q '^RUN_MIGRATIONS=' .env || echo 'RUN_MIGRATIONS=true' >> .env
 
 echo "==> Building and starting containers..."

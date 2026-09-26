@@ -3,12 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/api_exception.dart';
 import '../models/chat_message.dart';
 import '../models/chat_session.dart';
+import '../providers/app_providers.dart';
 import '../services/chat_service.dart';
 import '../services/child_session_service.dart';
 import '../widgets/cat_avatar.dart';
 
-final chatControllerProvider =
-    NotifierProvider<ChatController, ChatState>(ChatController.new);
+final chatControllerProvider = NotifierProvider<ChatController, ChatState>(
+  ChatController.new,
+);
 
 class ChatState {
   const ChatState({
@@ -16,11 +18,17 @@ class ChatState {
     this.sessionId,
     this.isLoading = false,
     this.isSending = false,
+    this.isSkipping = false,
     this.error,
     this.avatarState = AvatarState.idle,
     this.hasMore = false,
     this.nextBeforeId,
     this.sessions = const [],
+    this.sessionKind = 'chat',
+    this.assignmentAttempts = 0,
+    this.canSkip = false,
+    this.taskPosition,
+    this.tasksTotal = 0,
   });
 
   final List<ChatMessage> messages;
@@ -28,36 +36,60 @@ class ChatState {
   final List<ChatSession> sessions;
   final bool isLoading;
   final bool isSending;
+  final bool isSkipping;
   final String? error;
   final AvatarState avatarState;
   final bool hasMore;
   final String? nextBeforeId;
+  final String sessionKind;
+  final int assignmentAttempts;
+  final bool canSkip;
+  final int? taskPosition;
+  final int tasksTotal;
 
   ChatState copyWith({
     List<ChatMessage>? messages,
     String? sessionId,
     bool? isLoading,
     bool? isSending,
+    bool? isSkipping,
     String? error,
     AvatarState? avatarState,
     bool? hasMore,
     String? nextBeforeId,
     List<ChatSession>? sessions,
+    String? sessionKind,
+    int? assignmentAttempts,
+    bool? canSkip,
+    int? taskPosition,
+    int? tasksTotal,
     bool clearSessionId = false,
     bool clearNextBeforeId = false,
     bool clearError = false,
+    bool clearAssignmentProgress = false,
   }) {
     return ChatState(
       messages: messages ?? this.messages,
       sessionId: clearSessionId ? null : (sessionId ?? this.sessionId),
       isLoading: isLoading ?? this.isLoading,
       isSending: isSending ?? this.isSending,
+      isSkipping: isSkipping ?? this.isSkipping,
       error: clearError ? null : (error ?? this.error),
       avatarState: avatarState ?? this.avatarState,
       hasMore: hasMore ?? this.hasMore,
-      nextBeforeId:
-          clearNextBeforeId ? null : (nextBeforeId ?? this.nextBeforeId),
+      nextBeforeId: clearNextBeforeId
+          ? null
+          : (nextBeforeId ?? this.nextBeforeId),
       sessions: sessions ?? this.sessions,
+      sessionKind: sessionKind ?? this.sessionKind,
+      assignmentAttempts: clearAssignmentProgress
+          ? 0
+          : (assignmentAttempts ?? this.assignmentAttempts),
+      canSkip: clearAssignmentProgress ? false : (canSkip ?? this.canSkip),
+      taskPosition: clearAssignmentProgress
+          ? null
+          : (taskPosition ?? this.taskPosition),
+      tasksTotal: clearAssignmentProgress ? 0 : (tasksTotal ?? this.tasksTotal),
     );
   }
 }
@@ -67,6 +99,7 @@ class ChatController extends Notifier<ChatState> {
   late final ChildSessionService _childSessionService;
   var _messageRunId = 0;
   var _stopResponseRequested = false;
+  var _skipInFlight = false;
 
   @override
   ChatState build() {
@@ -75,14 +108,22 @@ class ChatController extends Notifier<ChatState> {
     return const ChatState();
   }
 
-  Future<void> loadActiveSession() async {
+  Future<void> loadActiveSession({String kind = 'chat'}) async {
     final session = await _childSessionService.loadSession();
     if (session == null) return;
 
-    state = state.copyWith(isLoading: true, clearError: true);
+    state = state.copyWith(
+      isLoading: true,
+      clearError: true,
+      sessionKind: kind,
+    );
     try {
-      final sessions = await _chatService.fetchSessions(session.childId);
-      final active = sessions.where((s) => s.isActive).firstOrNull ??
+      final sessions = await _chatService.fetchSessions(
+        session.childId,
+        kind: kind,
+      );
+      final active =
+          sessions.where((s) => s.isActive).firstOrNull ??
           (sessions.isNotEmpty ? sessions.first : null);
 
       if (active == null) {
@@ -91,14 +132,18 @@ class ChatController extends Notifier<ChatState> {
           messages: [],
           sessions: sessions,
           clearSessionId: true,
+          clearAssignmentProgress: true,
         );
         return;
       }
 
-      final page = await _chatService.fetchMessages(
-        active.id,
-        session.childId,
-      );
+      final page = await _chatService.fetchMessages(active.id, session.childId);
+      final progress = kind == 'assignment'
+          ? await _chatService.fetchAssignmentProgress(
+              sessionId: active.id,
+              childId: session.childId,
+            )
+          : null;
 
       state = state.copyWith(
         isLoading: false,
@@ -108,6 +153,11 @@ class ChatController extends Notifier<ChatState> {
         nextBeforeId: page.nextBeforeId,
         clearNextBeforeId: page.nextBeforeId == null,
         sessions: sessions,
+        assignmentAttempts: progress?.attempts,
+        canSkip: progress?.canSkip,
+        taskPosition: progress?.taskPosition,
+        tasksTotal: progress?.tasksTotal,
+        clearAssignmentProgress: progress == null,
       );
     } catch (e) {
       state = state.copyWith(isLoading: false, error: _formatError(e));
@@ -115,13 +165,21 @@ class ChatController extends Notifier<ChatState> {
   }
 
   Future<void> selectSession(String sessionId) async {
-    if (state.sessionId == sessionId || state.isSending) return;
+    if (state.sessionId == sessionId || state.isSending || state.isSkipping) {
+      return;
+    }
     final session = await _childSessionService.loadSession();
     if (session == null) return;
 
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final page = await _chatService.fetchMessages(sessionId, session.childId);
+      final progress = state.sessionKind == 'assignment'
+          ? await _chatService.fetchAssignmentProgress(
+              sessionId: sessionId,
+              childId: session.childId,
+            )
+          : null;
       state = state.copyWith(
         isLoading: false,
         sessionId: sessionId,
@@ -129,6 +187,11 @@ class ChatController extends Notifier<ChatState> {
         hasMore: page.hasMore,
         nextBeforeId: page.nextBeforeId,
         clearNextBeforeId: page.nextBeforeId == null,
+        assignmentAttempts: progress?.attempts,
+        canSkip: progress?.canSkip,
+        taskPosition: progress?.taskPosition,
+        tasksTotal: progress?.tasksTotal,
+        clearAssignmentProgress: progress == null,
       );
     } catch (e) {
       state = state.copyWith(isLoading: false, error: _formatError(e));
@@ -136,7 +199,7 @@ class ChatController extends Notifier<ChatState> {
   }
 
   void startNewChat() {
-    if (state.isSending) return;
+    if (state.isSending || state.sessionKind == 'assignment') return;
     state = state.copyWith(
       messages: [],
       clearSessionId: true,
@@ -144,11 +207,14 @@ class ChatController extends Notifier<ChatState> {
       clearNextBeforeId: true,
       avatarState: AvatarState.idle,
       clearError: true,
+      clearAssignmentProgress: true,
     );
   }
 
   Future<void> loadOlderMessages() async {
-    if (!state.hasMore || state.nextBeforeId == null || state.sessionId == null) {
+    if (!state.hasMore ||
+        state.nextBeforeId == null ||
+        state.sessionId == null) {
       return;
     }
     final session = await _childSessionService.loadSession();
@@ -177,6 +243,10 @@ class ChatController extends Notifier<ChatState> {
     final session = await _childSessionService.loadSession();
     if (session == null) {
       state = state.copyWith(error: 'Сессия ребёнка не найдена');
+      return;
+    }
+    if (state.sessionKind == 'assignment' && state.sessionId == null) {
+      state = state.copyWith(error: 'Сначала выбери задание');
       return;
     }
 
@@ -217,7 +287,9 @@ class ChatController extends Notifier<ChatState> {
         childId: session.childId,
         message: trimmed,
         sessionId: state.sessionId,
-        sessionTitle: isNewChat ? 'Новый чат' : null,
+        sessionTitle: isNewChat && state.sessionKind != 'assignment'
+            ? 'Новый чат'
+            : null,
       )) {
         if (_stopResponseRequested || runId != _messageRunId) {
           break;
@@ -227,6 +299,17 @@ class ChatController extends Notifier<ChatState> {
         }
         if (chunk.sessionId != null) {
           sessionId = chunk.sessionId;
+        }
+        if (chunk.attempts != null ||
+            chunk.canSkip != null ||
+            chunk.taskPosition != null ||
+            chunk.tasksTotal != null) {
+          state = state.copyWith(
+            assignmentAttempts: chunk.attempts,
+            canSkip: chunk.canSkip,
+            taskPosition: chunk.taskPosition,
+            tasksTotal: chunk.tasksTotal,
+          );
         }
         if (chunk.content.isNotEmpty) {
           for (final rune in chunk.content.runes) {
@@ -283,6 +366,11 @@ class ChatController extends Notifier<ChatState> {
         ],
       );
 
+      if (doneChunk?.starsEarned != null) {
+        await _childSessionService.syncChildProfile();
+        ref.invalidate(childSessionProvider);
+      }
+
       Future.delayed(const Duration(seconds: 2), () {
         state = state.copyWith(avatarState: AvatarState.idle);
       });
@@ -301,6 +389,70 @@ class ChatController extends Notifier<ChatState> {
     }
   }
 
+  Future<void> skipCurrentTask() async {
+    if (_skipInFlight ||
+        state.isSkipping ||
+        state.isSending ||
+        state.sessionKind != 'assignment' ||
+        !state.canSkip ||
+        state.sessionId == null) {
+      return;
+    }
+
+    _skipInFlight = true;
+    state = state.copyWith(isSkipping: true, clearError: true);
+    final childSession = await _childSessionService.loadSession();
+    if (childSession == null) {
+      _skipInFlight = false;
+      state = state.copyWith(
+        isSkipping: false,
+        error: 'Сессия ребёнка не найдена',
+      );
+      return;
+    }
+
+    try {
+      final result = await _chatService.skipAssignmentTask(
+        sessionId: state.sessionId!,
+        childId: childSession.childId,
+      );
+      final now = DateTime.now();
+      final skippedMessage = ChatMessage(
+        id: 'skip-${now.microsecondsSinceEpoch}',
+        chatSessionId: state.sessionId!,
+        content: 'Пропустить задание',
+        role: MessageRole.user,
+        createdAt: now,
+      );
+      final replyMessage = ChatMessage(
+        id: 'skip-reply-${now.microsecondsSinceEpoch}',
+        chatSessionId: state.sessionId!,
+        content: result.reply.isEmpty
+            ? 'Хорошо, переходим к следующему заданию.'
+            : result.reply,
+        role: MessageRole.assistant,
+        createdAt: now,
+      );
+      state = state.copyWith(
+        isSkipping: false,
+        messages: [...state.messages, skippedMessage, replyMessage],
+        assignmentAttempts: result.progress.attempts,
+        canSkip: result.progress.canSkip,
+        taskPosition: result.progress.taskPosition,
+        tasksTotal: result.progress.tasksTotal,
+        avatarState: AvatarState.happy,
+      );
+    } catch (e) {
+      state = state.copyWith(
+        isSkipping: false,
+        error: _formatError(e),
+        avatarState: AvatarState.idle,
+      );
+    } finally {
+      _skipInFlight = false;
+    }
+  }
+
   void stopResponse() {
     if (!state.isSending) return;
     _stopResponseRequested = true;
@@ -308,7 +460,9 @@ class ChatController extends Notifier<ChatState> {
 
     final messages = [...state.messages];
     if (messages.isNotEmpty && messages.last.role == MessageRole.assistant) {
-      messages[messages.length - 1] = messages.last.copyWith(isStreaming: false);
+      messages[messages.length - 1] = messages.last.copyWith(
+        isStreaming: false,
+      );
     }
 
     state = state.copyWith(
@@ -342,6 +496,7 @@ class ChatController extends Notifier<ChatState> {
         subject: existing.subject,
         parentSummary: parentSummary ?? existing.parentSummary,
         safetyNotes: safetyNotes ?? existing.safetyNotes,
+        kind: existing.kind,
         isActive: existing.isActive,
         createdAt: existing.createdAt,
         updatedAt: now,
@@ -360,6 +515,7 @@ class ChatController extends Notifier<ChatState> {
         title: sessionTitle ?? 'Новый чат',
         parentSummary: parentSummary,
         safetyNotes: safetyNotes,
+        kind: state.sessionKind,
         isActive: true,
         createdAt: now,
         updatedAt: now,

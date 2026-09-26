@@ -1,6 +1,6 @@
 from uuid import UUID
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import Field, field_validator
 from app.schemas.common import BaseSchema
 
@@ -11,6 +11,7 @@ class ChatSessionCreate(BaseSchema):
     parent_summary: Optional[str] = Field(None, max_length=4000)
     safety_notes: Optional[str] = Field(None, max_length=2000)
     is_active: bool = Field(default=True)
+    kind: Literal["chat", "assignment"] = Field(default="chat")
 
     @field_validator("title")
     @classmethod

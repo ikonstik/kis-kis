@@ -16,12 +16,13 @@ def test_create_and_decode_child_token():
     parent_id = uuid4()
     service = get_child_token_service()
 
-    token, expires_in = service.create_token(child_id, parent_id)
+    token, expires_in = service.create_token(child_id, parent_id, token_version=3)
 
     assert expires_in > 0
     claims = service.decode_token(token)
     assert claims.child_id == child_id
     assert claims.parent_id == parent_id
+    assert claims.token_version == 3
 
 
 def test_invalid_token_raises():

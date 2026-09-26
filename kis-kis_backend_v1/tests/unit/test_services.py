@@ -126,8 +126,37 @@ class TestParentService:
         assert result is True
         mock_child_repository.delete.assert_called_once()
 
+    async def test_revoke_child_tokens_increments_version(
+        self, mock_parent_service, mock_child_repository
+    ):
+        child = mock_child_entity()
+        child.token_version = 2
+        mock_parent_service._get_child_with_owner_check.return_value = child
+
+        await mock_parent_service.revoke_child_tokens(FIREBASE_UID, CHILD_ID)
+
+        mock_child_repository.update.assert_awaited_once_with(
+            CHILD_ID, {"token_version": 3}
+        )
+        mock_parent_service.db.commit.assert_awaited_once()
+
 
 class TestChatService:
+    async def test_revoked_child_token_is_rejected(
+        self, mock_chat_service, mock_child_repository
+    ):
+        from app.services.chat import ChatService
+
+        child = mock_child_entity()
+        child.token_version = 2
+        mock_child_repository.get_by_id.return_value = child
+        access = ChatAccess(scoped_child_id=CHILD_ID, child_token_version=1)
+
+        with pytest.raises(ChildNotFoundError, match="no longer valid"):
+            await ChatService._verify_child_access(
+                mock_chat_service, CHILD_ID, access
+            )
+
     async def test_create_session_success(
         self, mock_chat_service, mock_chat_session_repository
     ):

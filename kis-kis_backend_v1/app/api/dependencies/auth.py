@@ -2,8 +2,11 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.chat_access import ChatAccess
+from app.database import get_db
+from app.repositories.child_repo import ChildRepository
 from app.services.child_token import (
     ChildTokenError,
     get_child_token_service,
@@ -57,6 +60,7 @@ async def get_current_user_uid(
 async def get_chat_access(
     request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: AsyncSession = Depends(get_db),
 ) -> ChatAccess:
     if credentials is None:
         raise HTTPException(
@@ -70,7 +74,13 @@ async def get_chat_access(
     if is_child_token(token):
         try:
             claims = get_child_token_service().decode_token(token)
-            access = ChatAccess(scoped_child_id=claims.child_id)
+            child = await ChildRepository(db).get_by_id(claims.child_id)
+            if not child or child.token_version != claims.token_version:
+                raise ChildTokenError("Child session is no longer valid")
+            access = ChatAccess(
+                scoped_child_id=claims.child_id,
+                child_token_version=claims.token_version,
+            )
         except ChildTokenError as e:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,

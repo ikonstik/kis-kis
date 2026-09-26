@@ -36,10 +36,7 @@ class WelcomeScreen extends StatelessWidget {
                 const SizedBox(height: 16),
               ],
               const Spacer(),
-              Text(
-                '🐱',
-                style: theme.textTheme.displayLarge,
-              ),
+              Text('🐱', style: theme.textTheme.displayLarge),
               const SizedBox(height: 16),
               Text(
                 'Kis-Kis',

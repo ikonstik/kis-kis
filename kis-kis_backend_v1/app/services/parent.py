@@ -49,10 +49,10 @@ class ParentService(TransactionMixin):
 
         try:
             parent = await self._get_parent_by_firebase_uid(firebase_uid)
-            await self._get_child_with_owner_check(child_id, parent.id)
+            child = await self._get_child_with_owner_check(child_id, parent.id)
 
             token, expires_in = get_child_token_service().create_token(
-                child_id, parent.id
+                child_id, parent.id, child.token_version
             )
 
             return ChildTokenResponse(
@@ -70,6 +70,33 @@ class ParentService(TransactionMixin):
                 exc_info=True,
             )
             raise DatabaseError(f"Failed to issue child token: {e}") from e
+
+    async def revoke_child_tokens(self, firebase_uid: str, child_id: UUID) -> None:
+        logger.info(
+            "Revoking child session tokens",
+            firebase_uid=firebase_uid,
+            child_id=str(child_id),
+        )
+
+        try:
+            parent = await self._get_parent_by_firebase_uid(firebase_uid)
+            child = await self._get_child_with_owner_check(child_id, parent.id)
+            await self.child_repo.update(
+                child_id, {"token_version": child.token_version + 1}
+            )
+            await self._commit()
+            logger.info("Child session tokens revoked", child_id=str(child_id))
+        except (UserNotFoundError, ChildNotFoundError):
+            raise
+        except Exception as e:
+            await self._rollback()
+            logger.error(
+                "Failed to revoke child tokens",
+                error=str(e),
+                child_id=str(child_id),
+                exc_info=True,
+            )
+            raise DatabaseError(f"Failed to revoke child tokens: {e}") from e
 
     async def create_child(
         self,

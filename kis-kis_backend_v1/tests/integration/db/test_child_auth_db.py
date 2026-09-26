@@ -2,8 +2,6 @@ from uuid import uuid4
 
 import pytest
 
-pytestmark = pytest.mark.db
-
 from app.core.chat_access import ChatAccess
 from app.core.exceptions import ChildNotFoundError
 from app.repositories.child_repo import ChildRepository
@@ -12,6 +10,8 @@ from app.schemas.child import ChildCreate
 from app.services.chat import ChatService
 from app.services.child_token import get_child_token_service
 from app.services.parent import ParentService
+
+pytestmark = pytest.mark.db
 
 
 @pytest.mark.asyncio
@@ -35,6 +35,7 @@ async def test_issue_child_token_and_verify_claims(db_session):
     claims = get_child_token_service().decode_token(token_response.access_token)
     assert claims.child_id == child.id
     assert claims.parent_id == parent.id
+    assert claims.token_version == 0
 
 
 @pytest.mark.asyncio
@@ -57,7 +58,13 @@ async def test_child_token_allows_chat_access_for_scoped_child(db_session):
     await db_session.commit()
 
     chat_service = ChatService(db_session)
-    await chat_service._verify_child_access(child.id, ChatAccess(scoped_child_id=child.id))
+    await chat_service._verify_child_access(
+        child.id,
+        ChatAccess(
+            scoped_child_id=child.id,
+            child_token_version=child.token_version,
+        ),
+    )
 
 
 @pytest.mark.asyncio

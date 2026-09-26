@@ -25,6 +25,7 @@ class Child {
     this.grade,
     this.contentFilterMode = 'school',
     this.customContentRule,
+    this.starsEarned = 0,
     required this.createdAt,
   });
 
@@ -37,17 +38,18 @@ class Child {
       grade: json['grade'] as int?,
       contentFilterMode: json['content_filter_mode'] as String? ?? 'school',
       customContentRule: json['custom_content_rule'] as String?,
+      starsEarned: json['stars_earned'] as int? ?? 0,
       createdAt: DateTime.parse(json['created_at'] as String),
     );
   }
 
   Map<String, dynamic> toCreateJson() => {
-        'name': name,
-        if (grade != null) 'grade': grade,
-        'avatar_type': avatarType,
-        'content_filter_mode': contentFilterMode,
-        if (customContentRule != null) 'custom_content_rule': customContentRule,
-      };
+    'name': name,
+    if (grade != null) 'grade': grade,
+    'avatar_type': avatarType,
+    'content_filter_mode': contentFilterMode,
+    if (customContentRule != null) 'custom_content_rule': customContentRule,
+  };
 
   final String id;
   final String parentId;
@@ -56,10 +58,10 @@ class Child {
   final int? grade;
   final String contentFilterMode;
   final String? customContentRule;
+  final int starsEarned;
   final DateTime createdAt;
 
-  String get gradeLabel =>
-      grade != null ? '$grade класс' : 'Класс не указан';
+  String get gradeLabel => grade != null ? '$grade класс' : 'Класс не указан';
 
   String get avatarLabel => avatarLabels[avatarType] ?? avatarType;
 

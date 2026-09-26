@@ -6,6 +6,7 @@ import '../../models/chat_session.dart';
 import '../../models/child.dart';
 import '../../providers/app_providers.dart';
 import '../../services/chat_service.dart';
+import '../../services/parent_service.dart';
 import '../../widgets/chat_bubble.dart';
 
 class ChildHistoryScreen extends ConsumerStatefulWidget {
@@ -25,6 +26,7 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
   List<ChatMessage> _messages = [];
   bool _loadingSessions = true;
   bool _loadingMessages = false;
+  bool _creatingAssignment = false;
   String? _error;
 
   Child? _findChild(List<Child> children) {
@@ -60,8 +62,9 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
       _error = null;
     });
     try {
-      final sessions =
-          await ref.read(chatServiceProvider).fetchSessions(widget.childId);
+      final sessions = await ref
+          .read(chatServiceProvider)
+          .fetchSessions(widget.childId);
       setState(() {
         _sessions = sessions;
         _selectedSession = sessions.isNotEmpty ? sessions.first : null;
@@ -81,10 +84,9 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
   Future<void> _loadMessages(String sessionId) async {
     setState(() => _loadingMessages = true);
     try {
-      final page = await ref.read(chatServiceProvider).fetchMessages(
-            sessionId,
-            widget.childId,
-          );
+      final page = await ref
+          .read(chatServiceProvider)
+          .fetchMessages(sessionId, widget.childId);
       setState(() {
         _messages = page.messages;
         _loadingMessages = false;
@@ -96,6 +98,138 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
         _loadingMessages = false;
       });
     }
+  }
+
+  Future<void> _createAssignment() async {
+    final session = _selectedSession;
+    if (session == null) return;
+    final parentInstructions = await _showCreateAssignmentSheet(session);
+    if (parentInstructions == null || !mounted) return;
+
+    setState(() {
+      _creatingAssignment = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(parentServiceProvider)
+          .createAssignment(
+            childId: widget.childId,
+            sourceSessionId: session.id,
+            parentInstructions: parentInstructions,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Задания отправлены ребёнку в отдельный чат'),
+        ),
+      );
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _creatingAssignment = false);
+    }
+  }
+
+  Future<String?> _showCreateAssignmentSheet(ChatSession session) async {
+    final instructionsController = TextEditingController();
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        return FractionallySizedBox(
+          heightFactor: 0.85,
+          child: SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                0,
+                16,
+                MediaQuery.viewInsetsOf(sheetContext).bottom + 16,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Составить задания',
+                    style: Theme.of(sheetContext).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Превью истории · ${session.title}',
+                    style: Theme.of(sheetContext).textTheme.bodyMedium
+                        ?.copyWith(
+                          color: Theme.of(
+                            sheetContext,
+                          ).colorScheme.onSurfaceVariant,
+                        ),
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Theme.of(
+                          sheetContext,
+                        ).colorScheme.surfaceContainerLowest,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: Theme.of(
+                            sheetContext,
+                          ).colorScheme.outlineVariant,
+                        ),
+                      ),
+                      child: _messages.isEmpty
+                          ? const Center(child: Text('Сообщений пока нет'))
+                          : ListView.separated(
+                              padding: const EdgeInsets.all(12),
+                              itemCount: _messages.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 8),
+                              itemBuilder: (_, index) =>
+                                  ChatBubble(message: _messages[index]),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: instructionsController,
+                    minLines: 3,
+                    maxLines: 5,
+                    keyboardType: TextInputType.multiline,
+                    decoration: const InputDecoration(
+                      labelText: 'Требования, примеры или задачи',
+                      hintText: 'Необязательно — пустое поле означает авто',
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                        child: const Text('Отмена'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: () => Navigator.of(
+                          sheetContext,
+                        ).pop(instructionsController.text),
+                        icon: const Icon(Icons.task_alt),
+                        label: const Text('Создать'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    instructionsController.dispose();
+    return result;
   }
 
   void _showSummarySheet() {
@@ -134,8 +268,8 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
                   Text(
                     sessionTitle,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Flexible(
@@ -148,25 +282,20 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
                           else
                             Text(
                               'Сводка по этому чату пока не сформирована.',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodyMedium
+                              style: Theme.of(context).textTheme.bodyMedium
                                   ?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
                                   ),
                             ),
                           if (hasSafetyNotes) ...[
                             const SizedBox(height: 16),
                             Text(
                               'Заметки о безопасности',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleSmall
+                              style: Theme.of(context).textTheme.titleSmall
                                   ?.copyWith(
-                                    color:
-                                        Theme.of(context).colorScheme.error,
+                                    color: Theme.of(context).colorScheme.error,
                                   ),
                             ),
                             const SizedBox(height: 6),
@@ -200,8 +329,8 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
         child: Text(
           _selectedSession == null ? 'Чатов пока нет' : 'Сообщений пока нет',
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
       );
     }
@@ -283,14 +412,35 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                   child: SafeArea(
                     top: false,
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed:
-                            _selectedSession == null ? null : _showSummarySheet,
-                        icon: const Icon(Icons.summarize_outlined),
-                        label: const Text('Посмотреть короткую сводку'),
-                      ),
+                    child: Column(
+                      children: [
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            onPressed:
+                                _selectedSession == null || _creatingAssignment
+                                ? null
+                                : _createAssignment,
+                            icon: const Icon(Icons.task_alt),
+                            label: Text(
+                              _creatingAssignment
+                                  ? 'Составляем задания...'
+                                  : 'Составить задания для ребёнка',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: _selectedSession == null
+                                ? null
+                                : _showSummarySheet,
+                            icon: const Icon(Icons.summarize_outlined),
+                            label: const Text('Посмотреть короткую сводку'),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

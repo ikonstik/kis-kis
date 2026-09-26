@@ -10,11 +10,18 @@ from app.core.chat_access import ChatAccess
 from app.core.exceptions import (
     ChildNotFoundError,
     ChatSessionNotFoundError,
+    AssignmentNotFoundError,
+    AssignmentSkipNotAllowedError,
     DatabaseError,
     UserNotFoundError,
 )
 from app.core.rate_limit import get_chat_rate_limit_key, limiter
 from app.schemas.chat import ChatRequest, ChatResponse, StreamChunk
+from app.schemas.assignment import (
+    AssignmentProgressResponse,
+    AssignmentSkipRequest,
+    AssignmentSkipResponse,
+)
 from app.schemas.child import ChildResponse
 from app.schemas.chat_session import (
     ChatSessionCreate,
@@ -80,13 +87,14 @@ async def get_sessions(
     child_id: UUID,
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    kind: str = Query(default="chat"),
     access: ChatAccess = Depends(get_chat_access),
     chat_service: ChatService = Depends(get_chat_service),
 ) -> ChatSessionListResponse:
     ensure_child_id_matches_access(child_id, access)
     try:
         sessions, total, has_more = await chat_service.get_sessions(
-            child_id, access, limit=limit, offset=offset
+            child_id, access, limit=limit, offset=offset, kind=kind
         )
         return ChatSessionListResponse(
             sessions=sessions,
@@ -153,7 +161,7 @@ async def send_message(
 ) -> ChatResponse:
     ensure_child_id_matches_access(body.child_id, access)
     try:
-        reply, session_id, tokens_used, processing_time_ms = (
+        reply, session_id, tokens_used, processing_time_ms, metadata = (
             await chat_service.send_message(
                 child_id=body.child_id,
                 access=access,
@@ -169,8 +177,17 @@ async def send_message(
             session_id=session_id,
             tokens_used=tokens_used,
             processing_time_ms=processing_time_ms,
+            attempts=(metadata or {}).get("attempts"),
+            can_skip=(metadata or {}).get("can_skip"),
+            task_position=(metadata or {}).get("task_position"),
+            tasks_total=(metadata or {}).get("tasks_total"),
         )
-    except (ChildNotFoundError, UserNotFoundError, ChatSessionNotFoundError) as e:
+    except (
+        ChildNotFoundError,
+        UserNotFoundError,
+        ChatSessionNotFoundError,
+        AssignmentNotFoundError,
+    ) as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     except DatabaseError as e:
         raise HTTPException(
@@ -220,11 +237,16 @@ async def send_message_stream(
                         session_title=metadata.get("title"),
                         parent_summary=metadata.get("parent_summary"),
                         safety_notes=metadata.get("safety_notes"),
+                        stars_earned=metadata.get("stars_earned"),
+                        attempts=metadata.get("attempts"),
+                        can_skip=metadata.get("can_skip"),
+                        task_position=metadata.get("task_position"),
+                        tasks_total=metadata.get("tasks_total"),
                     )
                 else:
                     payload = StreamChunk(content=chunk, done=False, session_id=session_id)
                 yield f"data: {payload.model_dump_json()}\n\n"
-        except (ChildNotFoundError, UserNotFoundError, ChatSessionNotFoundError) as e:
+        except (ChildNotFoundError, UserNotFoundError, ChatSessionNotFoundError, AssignmentNotFoundError) as e:
             payload = StreamChunk(done=True, error=str(e))
             yield f"data: {payload.model_dump_json()}\n\n"
         except DatabaseError:
@@ -240,6 +262,66 @@ async def send_message_stream(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.get(
+    "/assignments/{session_id}/progress",
+    response_model=AssignmentProgressResponse,
+)
+@limiter.limit(settings.chat_rate_limit, key_func=get_chat_rate_limit_key)
+async def get_assignment_progress(
+    request: Request,
+    session_id: UUID,
+    child_id: UUID,
+    access: ChatAccess = Depends(get_chat_access),
+    chat_service: ChatService = Depends(get_chat_service),
+) -> AssignmentProgressResponse:
+    ensure_child_id_matches_access(child_id, access)
+    try:
+        return await chat_service.get_assignment_progress(child_id, session_id, access)
+    except (
+        ChildNotFoundError,
+        UserNotFoundError,
+        AssignmentNotFoundError,
+    ) as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except DatabaseError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
+        )
+
+
+@router.post(
+    "/assignments/{session_id}/skip",
+    response_model=AssignmentSkipResponse,
+)
+@limiter.limit(settings.message_rate_limit, key_func=get_chat_rate_limit_key)
+async def skip_assignment_task(
+    request: Request,
+    session_id: UUID,
+    body: AssignmentSkipRequest,
+    access: ChatAccess = Depends(get_chat_access),
+    chat_service: ChatService = Depends(get_chat_service),
+    llm_service: LLMService = Depends(get_llm_service),
+) -> AssignmentSkipResponse:
+    ensure_child_id_matches_access(body.child_id, access)
+    try:
+        reply, progress, _ = await chat_service.skip_assignment_task(
+            body.child_id, session_id, access, llm_service
+        )
+        return AssignmentSkipResponse(reply=reply, progress=progress)
+    except AssignmentSkipNotAllowedError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except (
+        ChildNotFoundError,
+        UserNotFoundError,
+        AssignmentNotFoundError,
+    ) as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except DatabaseError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
+        )
 
 
 @router.get("/messages/{session_id}/{child_id}", response_model=MessageListResponse)

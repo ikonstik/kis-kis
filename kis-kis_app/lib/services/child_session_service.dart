@@ -12,6 +12,7 @@ const _childIdKey = 'child_id';
 const _childNameKey = 'child_name';
 const _childGradeKey = 'child_grade';
 const _childAvatarKey = 'child_avatar';
+const _childStarsKey = 'child_stars';
 const _childExpiresKey = 'child_token_expires_at';
 
 final childSessionServiceProvider = Provider<ChildSessionService>((ref) {
@@ -29,6 +30,7 @@ class ChildSession {
     this.name,
     this.grade,
     this.avatarType,
+    this.starsEarned = 0,
   });
 
   final String childId;
@@ -37,6 +39,7 @@ class ChildSession {
   final String? name;
   final int? grade;
   final String? avatarType;
+  final int starsEarned;
 
   bool get isExpired => DateTime.now().isAfter(expiresAt);
 }
@@ -46,9 +49,9 @@ class ChildSessionService {
     required ApiClient apiClient,
     required AuthService authService,
     FlutterSecureStorage? storage,
-  })  : _apiClient = apiClient,
-        _authService = authService,
-        _storage = storage ?? const FlutterSecureStorage();
+  }) : _apiClient = apiClient,
+       _authService = authService,
+       _storage = storage ?? const FlutterSecureStorage();
 
   final ApiClient _apiClient;
   final AuthService _authService;
@@ -67,8 +70,7 @@ class ChildSessionService {
     required ChildToken token,
     Child? child,
   }) async {
-    final expiresAt =
-        DateTime.now().add(Duration(seconds: token.expiresIn));
+    final expiresAt = DateTime.now().add(Duration(seconds: token.expiresIn));
     await _storage.write(key: _childTokenKey, value: token.accessToken);
     await _storage.write(key: _childIdKey, value: token.childId);
     await _storage.write(
@@ -84,6 +86,10 @@ class ChildSessionService {
         );
       }
       await _storage.write(key: _childAvatarKey, value: child.avatarType);
+      await _storage.write(
+        key: _childStarsKey,
+        value: child.starsEarned.toString(),
+      );
     }
     await _authService.saveRole(roleChild);
   }
@@ -93,9 +99,9 @@ class ChildSessionService {
     if (parts.length != 3) {
       throw FormatException('Некорректный JWT');
     }
-    final payload = jsonDecode(
-      utf8.decode(base64Url.decode(_normalizeBase64(parts[1]))),
-    ) as Map<String, dynamic>;
+    final payload =
+        jsonDecode(utf8.decode(base64Url.decode(_normalizeBase64(parts[1]))))
+            as Map<String, dynamic>;
 
     if (payload['type'] != 'child') {
       throw FormatException('Это не детский токен');
@@ -103,8 +109,10 @@ class ChildSessionService {
 
     final childId = payload['sub'] as String;
     final exp = payload['exp'] as int;
-    final expiresAt =
-        DateTime.fromMillisecondsSinceEpoch(exp * 1000, isUtc: true).toLocal();
+    final expiresAt = DateTime.fromMillisecondsSinceEpoch(
+      exp * 1000,
+      isUtc: true,
+    ).toLocal();
 
     await _storage.write(key: _childTokenKey, value: accessToken);
     await _storage.write(key: _childIdKey, value: childId);
@@ -121,7 +129,10 @@ class ChildSessionService {
     if (session == null || session.isExpired) return;
 
     try {
-      final json = await _apiClient.get('/chat/profile', token: session.accessToken);
+      final json = await _apiClient.get(
+        '/chat/profile',
+        token: session.accessToken,
+      );
       final child = Child.fromJson(json);
       await _storage.write(key: _childNameKey, value: child.name);
       if (child.grade != null) {
@@ -131,6 +142,10 @@ class ChildSessionService {
         );
       }
       await _storage.write(key: _childAvatarKey, value: child.avatarType);
+      await _storage.write(
+        key: _childStarsKey,
+        value: child.starsEarned.toString(),
+      );
     } catch (_) {
       // Профиль необязателен для входа — чат всё равно работает.
     }
@@ -145,6 +160,7 @@ class ChildSessionService {
     final name = await _storage.read(key: _childNameKey);
     final gradeRaw = await _storage.read(key: _childGradeKey);
     final avatar = await _storage.read(key: _childAvatarKey);
+    final starsRaw = await _storage.read(key: _childStarsKey);
 
     return ChildSession(
       childId: childId,
@@ -153,6 +169,7 @@ class ChildSessionService {
       name: name,
       grade: gradeRaw == null ? null : int.tryParse(gradeRaw),
       avatarType: avatar,
+      starsEarned: starsRaw == null ? 0 : int.tryParse(starsRaw) ?? 0,
     );
   }
 
@@ -162,6 +179,7 @@ class ChildSessionService {
     await _storage.delete(key: _childNameKey);
     await _storage.delete(key: _childGradeKey);
     await _storage.delete(key: _childAvatarKey);
+    await _storage.delete(key: _childStarsKey);
     await _storage.delete(key: _childExpiresKey);
     await _authService.clearRole();
   }

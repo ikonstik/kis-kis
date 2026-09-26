@@ -17,6 +17,10 @@ class ChatResponse(BaseSchema):
     session_id: UUID = Field(...)
     tokens_used: Optional[int] = Field(None)
     processing_time_ms: Optional[int] = Field(None)
+    attempts: Optional[int] = Field(None)
+    can_skip: Optional[bool] = Field(None)
+    task_position: Optional[int] = Field(None)
+    tasks_total: Optional[int] = Field(None)
 
 
 class StreamChunk(BaseSchema):
@@ -29,6 +33,11 @@ class StreamChunk(BaseSchema):
     session_title: Optional[str] = Field(None, max_length=200)
     parent_summary: Optional[str] = Field(None, max_length=4000)
     safety_notes: Optional[str] = Field(None, max_length=2000)
+    stars_earned: Optional[int] = Field(None)
+    attempts: Optional[int] = Field(None)
+    can_skip: Optional[bool] = Field(None)
+    task_position: Optional[int] = Field(None)
+    tasks_total: Optional[int] = Field(None)
 
 
 class LLMRequest(BaseSchema):

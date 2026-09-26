@@ -1,11 +1,14 @@
 from datetime import datetime
 from uuid import uuid4, UUID
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 from sqlalchemy import String, DateTime, ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+
+if TYPE_CHECKING:
+    from app.models.assignment import Assignment
 
 
 class ChatSession(Base):
@@ -24,10 +27,17 @@ class ChatSession(Base):
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
     is_active: Mapped[bool] = mapped_column(default=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, default="chat")
 
     child: Mapped["Child"] = relationship("Child", back_populates="chat_sessions")
     messages: Mapped[List["Message"]] = relationship(
         "Message", back_populates="chat_session", cascade="all, delete-orphan"
+    )
+    assignment: Mapped[Optional["Assignment"]] = relationship(
+        "Assignment",
+        back_populates="chat_session",
+        foreign_keys="Assignment.chat_session_id",
+        uselist=False,
     )
 
     def __repr__(self) -> str:

@@ -26,8 +26,8 @@ class AuthService {
   AuthService({
     required FirebaseAuth firebaseAuth,
     required ApiClient apiClient,
-  })  : _firebaseAuth = firebaseAuth,
-        _apiClient = apiClient;
+  }) : _firebaseAuth = firebaseAuth,
+       _apiClient = apiClient;
 
   final FirebaseAuth _firebaseAuth;
   final ApiClient _apiClient;

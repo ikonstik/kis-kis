@@ -26,6 +26,10 @@ def mock_child_entity(child_id: UUID = CHILD_ID, parent_id: UUID = USER_ID):
     child.name = "Анна"
     child.grade = 5
     child.avatar_type = "fox"
+    child.content_filter_mode = "school"
+    child.custom_content_rule = None
+    child.token_version = 0
+    child.stars_earned = 0
     child.created_at = datetime(2024, 1, 1, 12, 0, 0)
     return child
 
@@ -37,6 +41,9 @@ def mock_chat_session_entity(session_id: UUID = SESSION_ID, child_id: UUID = CHI
     session.title = "Новый чат"
     session.subject = None
     session.is_active = True
+    session.parent_summary = None
+    session.safety_notes = None
+    session.kind = "chat"
     session.created_at = datetime(2024, 1, 1, 12, 0, 0)
     session.updated_at = datetime(2024, 1, 1, 12, 0, 0)
     return session

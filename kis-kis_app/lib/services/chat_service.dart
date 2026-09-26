@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 // ignore_for_file: use_null_aware_elements
 
+import '../models/assignment.dart';
 import '../models/chat_message.dart';
 import '../models/chat_session.dart';
 import 'api_client.dart';
@@ -45,6 +46,7 @@ class ChatService {
     String childId, {
     int limit = 20,
     int offset = 0,
+    String kind = 'chat',
   }) async {
     final token = await _resolveToken();
     final json = await _apiClient.get(
@@ -53,6 +55,7 @@ class ChatService {
       query: {
         'limit': limit.toString(),
         'offset': offset.toString(),
+        'kind': kind,
       },
     );
     final list = json['sessions'] as List<dynamic>? ?? [];
@@ -132,6 +135,32 @@ class ChatService {
       yield StreamChunk.fromJson(chunk);
     }
   }
+
+  Future<AssignmentProgress> fetchAssignmentProgress({
+    required String sessionId,
+    required String childId,
+  }) async {
+    final token = await _resolveToken(preferChild: true);
+    final json = await _apiClient.get(
+      '/chat/assignments/$sessionId/progress',
+      token: token,
+      query: {'child_id': childId},
+    );
+    return AssignmentProgress.fromJson(json);
+  }
+
+  Future<AssignmentSkipResult> skipAssignmentTask({
+    required String sessionId,
+    required String childId,
+  }) async {
+    final token = await _resolveToken(preferChild: true);
+    final json = await _apiClient.post(
+      '/chat/assignments/$sessionId/skip',
+      token: token,
+      body: {'child_id': childId},
+    );
+    return AssignmentSkipResult.fromJson(json);
+  }
 }
 
 class StreamChunk {
@@ -145,6 +174,11 @@ class StreamChunk {
     this.sessionTitle,
     this.parentSummary,
     this.safetyNotes,
+    this.starsEarned,
+    this.attempts,
+    this.canSkip,
+    this.taskPosition,
+    this.tasksTotal,
   });
 
   factory StreamChunk.fromJson(Map<String, dynamic> json) {
@@ -158,6 +192,11 @@ class StreamChunk {
       sessionTitle: json['session_title'] as String?,
       parentSummary: json['parent_summary'] as String?,
       safetyNotes: json['safety_notes'] as String?,
+      starsEarned: json['stars_earned'] as int?,
+      attempts: json['attempts'] as int?,
+      canSkip: json['can_skip'] as bool?,
+      taskPosition: json['task_position'] as int?,
+      tasksTotal: json['tasks_total'] as int?,
     );
   }
 
@@ -170,4 +209,9 @@ class StreamChunk {
   final String? sessionTitle;
   final String? parentSummary;
   final String? safetyNotes;
+  final int? starsEarned;
+  final int? attempts;
+  final bool? canSkip;
+  final int? taskPosition;
+  final int? tasksTotal;
 }

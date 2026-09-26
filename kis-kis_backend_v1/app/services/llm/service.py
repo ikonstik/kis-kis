@@ -23,22 +23,27 @@ class LLMService:
             self.gigachat = await get_gigachat_service()
         return self.gigachat
 
-    def _build_system_prompt(
+    def _grade_context(self, grade: Optional[int]) -> Tuple[str, str]:
+        if grade is None:
+            return "как будто я школьник", "на уровне школьной программы"
+        return (
+            f"как будто я учусь в {grade} классе",
+            "на уровне школьной программы указанного класса",
+        )
+
+    def _should_include_standing_rules(
+        self, conversation_history: List[Dict[str, str]]
+    ) -> bool:
+        return len(conversation_history) % CHAT_CONTEXT_MESSAGE_LIMIT == 0
+
+    def _build_standing_rules_prompt(
         self,
         child_name: str,
         grade: Optional[int] = None,
-        content_filter_mode: str = "school",
-        custom_content_rule: Optional[str] = None,
     ) -> str:
-        if grade is None:
-            grade_context = "как будто я школьник"
-            tasks_context = "на уровне школьной программы"
-        else:
-            grade_context = f"как будто я учусь в {grade} классе"
-            tasks_context = "на уровне школьной программы указанного класса"
-
-        prompt = f"""Мое имя {child_name}.
-Учитывай предыдущие сообщения в этом диалоге. Если ребёнок продолжает тему, уточняет или ссылается на прошлый ответ — отвечай с учётом контекста, не повторяй уже сказанное.
+        grade_context, tasks_context = self._grade_context(grade)
+        return f"""Мое имя {child_name}.
+Эти правила общения действуют для всего текущего окна диалога.
 Если это простой вопрос на эрудицию или по темам гуманитарных наук — отвечай на него прямо.
 Если вопрос комплексный и это новая тема, объясни мне мой вопрос {grade_context}.
 Для уточняющих вопросов по уже обсуждаемой теме отвечай коротко и по делу, без повторения всей трёхуровневой структуры.
@@ -53,7 +58,23 @@ class LLMService:
 Если прошу составить задания, примеры, уравнения или упражнения, составляй их {tasks_context}, давай только условия задач и короткие подсказки без полного решения и ответа.
 Не используй LaTeX-разметку ($...$ или $$...$$); формулы пиши простым текстом, например: v = S / t.
 Будь терпеливым и поддерживающим."""
-        return self._apply_parent_rules(prompt, content_filter_mode, custom_content_rule)
+
+    def _build_turn_prompt(
+        self,
+        content_filter_mode: str = "school",
+        custom_content_rule: Optional[str] = None,
+    ) -> str:
+        prompt = (
+            "Следуй правилам общения из начала этого окна диалога. "
+            "Учитывай предыдущие сообщения: если ребёнок продолжает тему, "
+            "уточняет или ссылается на прошлый ответ — отвечай с учётом контекста, "
+            "не повторяй уже сказанное. "
+            "Для задач давай только условия и короткие подсказки, без полного решения. "
+            "Формулы пиши обычным текстом, без LaTeX."
+        )
+        return self._apply_parent_rules(
+            prompt, content_filter_mode, custom_content_rule
+        )
 
     def _apply_parent_rules(
         self,
@@ -69,17 +90,44 @@ class LLMService:
 
         return prompt
 
+    def _build_turn_user_content(self, turn_prompt: str, user_message: str) -> str:
+        return f"{turn_prompt}\n\nСообщение ребёнка:\n{user_message}"
+
     def _build_conversation_messages(
         self,
-        system_prompt: str,
         conversation_history: List[Dict[str, str]],
         user_message: str,
+        child_name: str,
+        grade: Optional[int] = None,
+        content_filter_mode: str = "school",
+        custom_content_rule: Optional[str] = None,
     ) -> List[Dict[str, str]]:
-        messages = [
-            {"role": "system", "content": system_prompt},
-        ]
-        messages.extend(conversation_history[-CHAT_CONTEXT_MESSAGE_LIMIT:])
-        messages.append({"role": "user", "content": user_message})
+        history = conversation_history[-CHAT_CONTEXT_MESSAGE_LIMIT:]
+        include_standing_rules = self._should_include_standing_rules(history)
+        turn_prompt = self._build_turn_prompt(
+            content_filter_mode=content_filter_mode,
+            custom_content_rule=custom_content_rule,
+        )
+        messages: List[Dict[str, str]] = []
+        if include_standing_rules:
+            messages.append(
+                {
+                    "role": "system",
+                    "content": self._build_standing_rules_prompt(child_name, grade),
+                }
+            )
+        messages.extend(history)
+        messages.append(
+            {
+                "role": "user",
+                "content": self._build_turn_user_content(turn_prompt, user_message),
+            }
+        )
+        logger.info(
+            "Built LLM conversation",
+            history_message_count=len(history),
+            include_standing_rules=include_standing_rules,
+        )
         return messages
 
     async def generate_response(
@@ -112,16 +160,13 @@ class LLMService:
         try:
             client = await self._get_client()
 
-            system_prompt = self._build_system_prompt(
-                child_name,
-                grade,
-                content_filter_mode=content_filter_mode,
-                custom_content_rule=custom_content_rule,
-            )
             messages = self._build_conversation_messages(
-                system_prompt=system_prompt,
                 conversation_history=conversation_history,
                 user_message=user_message,
+                child_name=child_name,
+                grade=grade,
+                content_filter_mode=content_filter_mode,
+                custom_content_rule=custom_content_rule,
             )
 
             content, tokens_used = await client.chat_completion(
@@ -173,16 +218,13 @@ class LLMService:
         try:
             client = await self._get_client()
 
-            system_prompt = self._build_system_prompt(
-                child_name,
-                grade,
-                content_filter_mode=content_filter_mode,
-                custom_content_rule=custom_content_rule,
-            )
             messages = self._build_conversation_messages(
-                system_prompt=system_prompt,
                 conversation_history=conversation_history,
                 user_message=user_message,
+                child_name=child_name,
+                grade=grade,
+                content_filter_mode=content_filter_mode,
+                custom_content_rule=custom_content_rule,
             )
 
             async for chunk in client.stream_completion(
@@ -205,6 +247,243 @@ class LLMService:
                 max_tokens=max_tokens,
             )
             yield response
+
+    async def generate_assignment_tasks(
+        self,
+        child_name: str,
+        grade: Optional[int],
+        chat_title: str,
+        parent_summary: Optional[str],
+        conversation_excerpt: str,
+        parent_instructions: Optional[str] = None,
+    ) -> Tuple[str, List[Dict[str, Any]]]:
+        logger.info(
+            "Generating assignment tasks",
+            child_name=child_name,
+            grade=grade,
+            chat_title=chat_title,
+        )
+        fallback = self._fallback_assignment_tasks(
+            chat_title, parent_summary, parent_instructions
+        )
+        try:
+            client = await self._get_client()
+            grade_label = f"{grade} класс" if grade else "школьник"
+            messages = [
+                {
+                    "role": "system",
+                    "content": (
+                        "Ты составляешь учебные задания для ребёнка по теме диалога. "
+                        "Ответь только валидным JSON без markdown. "
+                        "Формат: {\"title\": \"короткий заголовок\", \"tasks\": ["
+                        "{\"prompt\": \"условие задания без ответа\", "
+                        "\"check_rubric\": \"критерий правильности для проверки\", "
+                        "\"stars\": 1}]}. "
+                        "Составь ровно 3 задания. Не давай готовых решений в prompt. "
+                        "История дана только для определения темы и уровня. "
+                        "Создавай новые примеры по этой теме: не проси пересказать чат, "
+                        "вспомнить его содержание или назвать факт из диалога. "
+                        "Задания должны проверять понимание, а не память о переписке."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"Имя: {child_name}\nКласс: {grade_label}\n"
+                        f"Тема чата: {chat_title}\n"
+                        f"Сводка для родителя: {parent_summary or 'нет'}\n\n"
+                        f"Пожелания родителя: {parent_instructions or 'нет'}\n\n"
+                        "Контекст только для определения темы и уровня:\n"
+                        f"{conversation_excerpt[:3500]}"
+                    ),
+                },
+            ]
+            content, _ = await client.chat_completion(
+                messages=messages,
+                temperature=0.3,
+                max_tokens=700,
+            )
+            data = self._parse_metadata_json(content)
+            tasks = data.get("tasks")
+            parsed: List[Dict[str, Any]] = []
+            if isinstance(tasks, list):
+                for item in tasks:
+                    if not isinstance(item, dict):
+                        continue
+                    prompt = self._optional_str(item.get("prompt"))
+                    rubric = self._optional_str(item.get("check_rubric"))
+                    if not prompt or not rubric:
+                        continue
+                    stars = item.get("stars")
+                    parsed.append(
+                        {
+                            "prompt": prompt,
+                            "check_rubric": rubric,
+                            "stars": stars if isinstance(stars, int) and stars > 0 else 1,
+                        }
+                    )
+            title = self._optional_str(data.get("title"))
+            if len(parsed) < 2:
+                return fallback
+            return title or fallback[0], parsed[:3]
+        except Exception as e:
+            logger.warning("Assignment generation failed", error=str(e))
+            return fallback
+
+    def _fallback_assignment_tasks(
+        self,
+        chat_title: str,
+        parent_summary: Optional[str],
+        parent_instructions: Optional[str] = None,
+    ) -> Tuple[str, List[Dict[str, Any]]]:
+        topic = chat_title.strip() or "пройденной теме"
+        summary = (parent_summary or topic).strip()
+        guidance = (parent_instructions or "").strip()
+        rubric_context = (
+            f" Дополнительное пожелание родителя: {guidance[:300]}."
+            if guidance
+            else ""
+        )
+        title = f"Задания: {topic[:80]}"
+        tasks = [
+            {
+                "prompt": (
+                    f"Реши новый простой пример по теме «{topic}» и объясни ход мысли."
+                ),
+                "check_rubric": (
+                    f"Ответ применяет основное правило темы; ориентир: {summary[:400]}."
+                    f"{rubric_context}"
+                ),
+                "stars": 1,
+            },
+            {
+                "prompt": (
+                    f"Приведи новый пример применения темы «{topic}» в обычной жизни."
+                ),
+                "check_rubric": (
+                    "Есть уместный новый пример и понятное объяснение связи с темой."
+                ),
+                "stars": 1,
+            },
+            {
+                "prompt": (
+                    f"Реши ещё одно новое задание по теме «{topic}» другим способом."
+                ),
+                "check_rubric": (
+                    "Решение соответствует теме и ход рассуждения по сути верен."
+                ),
+                "stars": 1,
+            },
+        ]
+        return title, tasks
+
+    async def check_assignment_answer(
+        self,
+        child_name: str,
+        grade: Optional[int],
+        task_prompt: str,
+        check_rubric: str,
+        child_answer: str,
+    ) -> Dict[str, Any]:
+        try:
+            client = await self._get_client()
+            messages = [
+                {
+                    "role": "system",
+                    "content": (
+                        "Ты проверяешь ответ ребёнка на учебное задание. "
+                        "Ответь только JSON: {\"correct\": true/false, "
+                        "\"feedback\": \"короткий отзыв на русском\"}. "
+                        "correct=true, если ответ по сути верный для возраста ребёнка, "
+                        "даже с небольшими неточностями. "
+                        "Если incorrect — дай подсказку, но не полное решение. "
+                        "В feedback обращайся напрямую на «ты» или пиши безлично. "
+                        "Не называй отвечающего ребёнком или учеником и не говори о нём "
+                        "в третьем лице."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"Имя: {child_name}\nКласс: {grade or 'не указан'}\n"
+                        f"Задание: {task_prompt}\n"
+                        f"Критерий: {check_rubric}\n"
+                        f"Ответ ребёнка: {child_answer[:1500]}"
+                    ),
+                },
+            ]
+            content, _ = await client.chat_completion(
+                messages=messages,
+                temperature=0.1,
+                max_tokens=220,
+            )
+            data = self._parse_metadata_json(content)
+            correct = data.get("correct")
+            if isinstance(correct, str):
+                correct = correct.strip().lower() in {"true", "1", "да", "yes"}
+            feedback = self._optional_str(data.get("feedback")) or (
+                "Так держать!" if correct else "Попробуй ещё раз чуть подробнее."
+            )
+            feedback = self._normalize_assignment_feedback(feedback, bool(correct))
+            return {"correct": bool(correct), "feedback": feedback}
+        except Exception as e:
+            logger.warning("Assignment check failed", error=str(e))
+            return {
+                "correct": False,
+                "feedback": "Не получилось проверить ответ. Попробуй написать ещё раз.",
+            }
+
+    async def explain_assignment_task(
+        self,
+        child_name: str,
+        grade: Optional[int],
+        task_prompt: str,
+        check_rubric: str,
+    ) -> str:
+        fallback = "Посмотри на условие ещё раз и примени указанное в нём правило по шагам."
+        try:
+            client = await self._get_client()
+            messages = [
+                {
+                    "role": "system",
+                    "content": (
+                        "Кратко объясни решение учебного задания на русском. "
+                        "Обращайся напрямую на «ты» или пиши безлично. "
+                        "Не используй слова «ребёнок» и «ученик», не говори об "
+                        "отвечающем в третьем лице. Дай понятное объяснение и ответ."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"Имя: {child_name}\nКласс: {grade or 'не указан'}\n"
+                        f"Задание: {task_prompt}\nКритерий: {check_rubric}"
+                    ),
+                },
+            ]
+            content, _ = await client.chat_completion(
+                messages=messages, temperature=0.1, max_tokens=300
+            )
+            return self._normalize_assignment_explanation(content, fallback)
+        except Exception as e:
+            logger.warning("Assignment explanation failed", error=str(e))
+            return fallback
+
+    def _normalize_assignment_feedback(self, feedback: str, correct: bool) -> str:
+        fallback = (
+            "Ответ верный, так держать!"
+            if correct
+            else "Проверь ход решения и попробуй ещё раз."
+        )
+        return self._normalize_assignment_explanation(feedback, fallback)
+
+    def _normalize_assignment_explanation(self, text: str, fallback: str) -> str:
+        cleaned = re.sub(r"\s+", " ", (text or "")).strip()
+        if not cleaned or re.search(
+            r"\b(?:реб[её]н\w*|учен\w*)\b", cleaned, flags=re.IGNORECASE
+        ):
+            return fallback
+        return cleaned[:1200]
 
     async def generate_chat_metadata(
         self,

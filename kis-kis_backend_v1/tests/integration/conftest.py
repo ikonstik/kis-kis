@@ -28,7 +28,10 @@ MOCK_USER_EMAIL = "parent@example.com"
 
 
 @pytest.fixture(autouse=True)
-def override_dependencies(mock_db_session):
+def override_dependencies(request, mock_db_session):
+    if request.node.get_closest_marker("db"):
+        yield
+        return
 
     async def _get_db():
         yield mock_db_session
@@ -150,12 +153,24 @@ def mock_llm_service():
 
 @pytest.fixture(autouse=True)
 def patch_repositories(
-    mock_user_repo, mock_child_repo, mock_chat_session_repo, mock_message_repo
+    request,
+    mock_user_repo,
+    mock_child_repo,
+    mock_chat_session_repo,
+    mock_message_repo,
 ):
+    if request.node.get_closest_marker("db"):
+        yield
+        return
+
     with (
         patch("app.services.auth.UserRepository", return_value=mock_user_repo),
         patch("app.services.parent.UserRepository", return_value=mock_user_repo),
         patch("app.services.parent.ChildRepository", return_value=mock_child_repo),
+        patch(
+            "app.api.dependencies.auth.ChildRepository",
+            return_value=mock_child_repo,
+        ),
         patch("app.services.chat.UserRepository", return_value=mock_user_repo),
         patch("app.services.chat.ChildRepository", return_value=mock_child_repo),
         patch(
@@ -174,13 +189,24 @@ async def _mock_llm_stream(*_args, **_kwargs):
 
 
 @pytest.fixture(autouse=True)
-def patch_llm():
+def patch_llm(request):
+    if request.node.get_closest_marker("db"):
+        yield
+        return
+
     with patch("app.services.llm.service.LLMService") as MockLLMService:
         mock_llm = MagicMock()
         mock_llm.generate_response = AsyncMock(
             return_value=("Это тестовый ответ от LLM", 150)
         )
         mock_llm.stream_response = _mock_llm_stream
+        mock_llm.generate_chat_metadata = AsyncMock(
+            return_value={
+                "chat_title": None,
+                "parent_summary_delta": None,
+                "safety_notes": None,
+            }
+        )
         MockLLMService.return_value = mock_llm
         yield
 
@@ -209,7 +235,9 @@ def use_real_chat_auth():
 
 @pytest.fixture
 def child_jwt_token() -> str:
-    token, _ = get_child_token_service().create_token(CHILD_ID, USER_ID)
+    token, _ = get_child_token_service().create_token(
+        CHILD_ID, USER_ID, token_version=0
+    )
     return token
 
 

@@ -7,6 +7,7 @@ from app.api.dependencies.services import (
     get_auth_service,
     get_parent_service,
     get_chat_service,
+    get_assignment_service,
 )
 
 __all__ = [
@@ -16,4 +17,5 @@ __all__ = [
     "get_auth_service",
     "get_parent_service",
     "get_chat_service",
+    "get_assignment_service",
 ]

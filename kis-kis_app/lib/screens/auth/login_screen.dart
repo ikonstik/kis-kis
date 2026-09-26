@@ -32,7 +32,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
-  void _fieldFocusChange(BuildContext context, FocusNode current, FocusNode next) {
+  void _fieldFocusChange(
+    BuildContext context,
+    FocusNode current,
+    FocusNode next,
+  ) {
     current.unfocus();
     FocusScope.of(context).requestFocus(next);
   }
@@ -47,10 +51,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     try {
       final auth = ref.read(authServiceProvider);
-      await auth.signIn(
-        _emailController.text,
-        _passwordController.text,
-      );
+      await auth.signIn(_emailController.text, _passwordController.text);
       await auth.fetchOrCreateUser();
       await auth.saveRole(roleParent);
       if (mounted) context.go('/parent');
@@ -65,8 +66,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   String _mapFirebaseError(FirebaseAuthException e) {
     return switch (e.code) {
-      'user-not-found' || 'wrong-password' || 'invalid-credential' =>
-        'Неверный email или пароль',
+      'user-not-found' ||
+      'wrong-password' ||
+      'invalid-credential' => 'Неверный email или пароль',
       'invalid-email' => 'Некорректный email',
       _ => e.message ?? 'Ошибка входа',
     };
@@ -87,7 +89,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 TextFormField(
                   focusNode: _emailFocusNode,
                   autofocus: true,
-                  onFieldSubmitted: (_) => _fieldFocusChange(context, _emailFocusNode, _passwordFocusNode),
+                  onFieldSubmitted: (_) => _fieldFocusChange(
+                    context,
+                    _emailFocusNode,
+                    _passwordFocusNode,
+                  ),
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
                   decoration: authFieldDecoration(

@@ -8,6 +8,7 @@ import '../screens/auth/register_screen.dart';
 import '../screens/child/child_chat_screen.dart';
 import '../screens/child/child_login_screen.dart';
 import '../screens/parent/add_child_screen.dart';
+import '../screens/parent/assignment_history_screen.dart';
 import '../screens/parent/child_detail_screen.dart';
 import '../screens/parent/child_history_screen.dart';
 import '../screens/parent/parent_home_screen.dart';
@@ -34,8 +35,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final childSessionService = ref.read(childSessionServiceProvider);
 
       final role = await _readWithTimeout(authService.loadRole());
-      final childSession =
-          await _readWithTimeout(childSessionService.loadSession());
+      final childSession = await _readWithTimeout(
+        childSessionService.loadSession(),
+      );
       final firebaseUser = authService.currentFirebaseUser;
 
       final isWelcome = path == '/';
@@ -43,7 +45,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final isChildAuth = path == '/child/login';
       final isChildChat = path == '/child/chat';
 
-      if (role == roleChild && childSession != null && !childSession.isExpired) {
+      if (role == roleChild &&
+          childSession != null &&
+          !childSession.isExpired) {
         if (isWelcome || isAuth || isChildAuth) return '/child/chat';
         return null;
       }
@@ -65,14 +69,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      GoRoute(
-        path: '/',
-        builder: (context, state) => const WelcomeScreen(),
-      ),
-      GoRoute(
-        path: '/login',
-        builder: (context, state) => const LoginScreen(),
-      ),
+      GoRoute(path: '/', builder: (context, state) => const WelcomeScreen()),
+      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(
         path: '/register',
         builder: (context, state) => const RegisterScreen(),
@@ -87,14 +85,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/parent/children/:childId',
-        builder: (context, state) => ChildDetailScreen(
-          childId: state.pathParameters['childId']!,
-        ),
+        builder: (context, state) =>
+            ChildDetailScreen(childId: state.pathParameters['childId']!),
       ),
       GoRoute(
         path: '/parent/children/:childId/history',
-        builder: (context, state) => ChildHistoryScreen(
+        builder: (context, state) =>
+            ChildHistoryScreen(childId: state.pathParameters['childId']!),
+      ),
+      GoRoute(
+        path: '/parent/children/:childId/assignments/:assignmentId',
+        builder: (context, state) => AssignmentHistoryScreen(
           childId: state.pathParameters['childId']!,
+          assignmentId: state.pathParameters['assignmentId']!,
         ),
       ),
       GoRoute(

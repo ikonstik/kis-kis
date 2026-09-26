@@ -6,6 +6,7 @@ class ChatSession {
     this.subject,
     this.parentSummary,
     this.safetyNotes,
+    this.kind = 'chat',
     required this.isActive,
     required this.createdAt,
     required this.updatedAt,
@@ -19,6 +20,7 @@ class ChatSession {
       subject: json['subject'] as String?,
       parentSummary: json['parent_summary'] as String?,
       safetyNotes: json['safety_notes'] as String?,
+      kind: json['kind'] as String? ?? 'chat',
       isActive: json['is_active'] as bool? ?? false,
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
@@ -31,6 +33,7 @@ class ChatSession {
   final String? subject;
   final String? parentSummary;
   final String? safetyNotes;
+  final String kind;
   final bool isActive;
   final DateTime createdAt;
   final DateTime updatedAt;

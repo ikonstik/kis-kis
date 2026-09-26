@@ -35,7 +35,9 @@ class _AddChildScreenState extends ConsumerState<AddChildScreen> {
     });
 
     try {
-      await ref.read(childrenProvider.notifier).addChild(
+      await ref
+          .read(childrenProvider.notifier)
+          .addChild(
             name: _nameController.text,
             grade: _grade,
             avatarType: _avatarType,
@@ -71,7 +73,10 @@ class _AddChildScreenState extends ConsumerState<AddChildScreen> {
                   value: _grade,
                   decoration: const InputDecoration(labelText: 'Класс'),
                   items: [
-                    const DropdownMenuItem(value: null, child: Text('Не указан')),
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('Не указан'),
+                    ),
                     ...List.generate(
                       11,
                       (i) => DropdownMenuItem(

@@ -1,6 +1,6 @@
 from typing import Optional, List
 from uuid import UUID
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.child import Child
@@ -22,3 +22,14 @@ class ChildRepository(BaseRepository[Child]):
         query = select(Child).where(Child.parent_id == parent_id, Child.name == name)
         result = await self.db.execute(query)
         return result.scalars().first()
+
+    async def increment_stars(self, child_id: UUID, delta: int) -> int:
+        statement = (
+            update(Child)
+            .where(Child.id == child_id)
+            .values(stars_earned=Child.stars_earned + delta)
+            .returning(Child.stars_earned)
+            .execution_options(synchronize_session=False)
+        )
+        result = await self.db.execute(statement)
+        return result.scalar_one()

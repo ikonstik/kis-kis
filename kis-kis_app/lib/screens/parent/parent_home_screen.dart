@@ -95,15 +95,18 @@ class _ChildCard extends StatelessWidget {
       child: ListTile(
         contentPadding: const EdgeInsets.all(16),
         leading: CircleAvatar(
-          backgroundColor:
-              Theme.of(context).colorScheme.primary.withValues(alpha: 0.15),
+          backgroundColor: Theme.of(
+            context,
+          ).colorScheme.primary.withValues(alpha: 0.15),
           child: Text(_emoji(child.avatarType)),
         ),
         title: Text(
           child.name,
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
-        subtitle: Text('${child.avatarLabel} · ${child.gradeLabel}'),
+        subtitle: Text(
+          '${child.avatarLabel} · ${child.gradeLabel} · ${child.starsEarned} ★',
+        ),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => context.push('/parent/children/${child.id}'),
       ),

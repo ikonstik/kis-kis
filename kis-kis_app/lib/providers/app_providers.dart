@@ -12,8 +12,9 @@ final appUserProvider = FutureProvider<AppUser?>((ref) async {
   return ref.watch(authServiceProvider).fetchOrCreateUser();
 });
 
-final childrenProvider =
-    AsyncNotifierProvider<ChildrenNotifier, List<Child>>(ChildrenNotifier.new);
+final childrenProvider = AsyncNotifierProvider<ChildrenNotifier, List<Child>>(
+  ChildrenNotifier.new,
+);
 
 class ChildrenNotifier extends AsyncNotifier<List<Child>> {
   @override
@@ -37,7 +38,9 @@ class ChildrenNotifier extends AsyncNotifier<List<Child>> {
     String contentFilterMode = 'school',
     String? customContentRule,
   }) async {
-    final child = await ref.read(parentServiceProvider).createChild(
+    final child = await ref
+        .read(parentServiceProvider)
+        .createChild(
           name: name,
           grade: grade,
           avatarType: avatarType,
@@ -53,7 +56,9 @@ class ChildrenNotifier extends AsyncNotifier<List<Child>> {
     required String contentFilterMode,
     String? customContentRule,
   }) async {
-    final child = await ref.read(parentServiceProvider).updateChild(
+    final child = await ref
+        .read(parentServiceProvider)
+        .updateChild(
           childId,
           contentFilterMode: contentFilterMode,
           customContentRule: customContentRule,
@@ -68,7 +73,6 @@ class ChildrenNotifier extends AsyncNotifier<List<Child>> {
   }
 }
 
-final childSessionProvider =
-    FutureProvider<ChildSession?>((ref) async {
+final childSessionProvider = FutureProvider<ChildSession?>((ref) async {
   return ref.watch(childSessionServiceProvider).loadSession();
 });

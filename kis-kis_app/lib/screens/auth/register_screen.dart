@@ -36,7 +36,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     super.dispose();
   }
 
-  void _fieldFocusChange(BuildContext context, FocusNode current, FocusNode next) {
+  void _fieldFocusChange(
+    BuildContext context,
+    FocusNode current,
+    FocusNode next,
+  ) {
     current.unfocus();
     FocusScope.of(context).requestFocus(next);
   }
@@ -51,10 +55,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
     try {
       final auth = ref.read(authServiceProvider);
-      await auth.register(
-        _emailController.text,
-        _passwordController.text,
-      );
+      await auth.register(_emailController.text, _passwordController.text);
       await auth.fetchOrCreateUser();
       await auth.saveRole(roleParent);
       if (mounted) context.go('/parent');
@@ -82,7 +83,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 TextFormField(
                   focusNode: _emailFocusNode,
                   autofocus: true,
-                  onFieldSubmitted: (_) => _fieldFocusChange(context, _emailFocusNode, _passwordFocusNode),
+                  onFieldSubmitted: (_) => _fieldFocusChange(
+                    context,
+                    _emailFocusNode,
+                    _passwordFocusNode,
+                  ),
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
                   decoration: authFieldDecoration(
@@ -96,7 +101,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 const SizedBox(height: 12),
                 TextFormField(
                   focusNode: _passwordFocusNode,
-                  onFieldSubmitted: (_) => _fieldFocusChange(context, _passwordFocusNode, _confirmFocusNode),
+                  onFieldSubmitted: (_) => _fieldFocusChange(
+                    context,
+                    _passwordFocusNode,
+                    _confirmFocusNode,
+                  ),
                   controller: _passwordController,
                   obscureText: true,
                   decoration: authFieldDecoration(

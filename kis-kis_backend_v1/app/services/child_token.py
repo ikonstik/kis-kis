@@ -19,6 +19,7 @@ CHILD_TOKEN_ALGORITHM = "HS256"
 class ChildTokenClaims:
     child_id: UUID
     parent_id: UUID
+    token_version: int
     exp: datetime
 
 
@@ -36,13 +37,16 @@ def is_child_token(token: str) -> bool:
 
 
 class ChildTokenService:
-    def create_token(self, child_id: UUID, parent_id: UUID) -> tuple[str, int]:
+    def create_token(
+        self, child_id: UUID, parent_id: UUID, token_version: int
+    ) -> tuple[str, int]:
         expires_delta = timedelta(seconds=settings.child_token_ttl_seconds)
         expires_at = utc_now() + expires_delta
         payload = {
             "sub": str(child_id),
             "parent_id": str(parent_id),
             "type": CHILD_TOKEN_TYPE,
+            "ver": token_version,
             "exp": expires_at,
             "iat": utc_now(),
         }
@@ -73,6 +77,9 @@ class ChildTokenService:
         try:
             child_id = UUID(payload["sub"])
             parent_id = UUID(payload["parent_id"])
+            token_version = int(payload.get("ver", 0))
+            if token_version < 0:
+                raise ValueError("Negative token version")
         except (KeyError, ValueError, TypeError) as e:
             raise ChildTokenError("Malformed child token") from e
 
@@ -88,7 +95,12 @@ class ChildTokenService:
                     else exp_timestamp
                 )
 
-        return ChildTokenClaims(child_id=child_id, parent_id=parent_id, exp=exp)
+        return ChildTokenClaims(
+            child_id=child_id,
+            parent_id=parent_id,
+            token_version=token_version,
+            exp=exp,
+        )
 
 
 _child_token_service: ChildTokenService | None = None

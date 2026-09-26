@@ -4,6 +4,7 @@ import os
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.pool import NullPool
 
 os.environ.setdefault(
     "CHILD_TOKEN_SECRET", "test-secret-key-for-pytest-only-32bytes-min"
@@ -14,7 +15,14 @@ os.environ.setdefault("CHAT_RATE_LIMIT", "1000/minute")
 
 from app.config import settings
 from app.database import Base
-from app.models import ChatSession, Child, Message, User  # noqa: F401
+from app.models import (  # noqa: F401
+    Assignment,
+    AssignmentTask,
+    ChatSession,
+    Child,
+    Message,
+    User,
+)
 
 
 def _test_database_url() -> str:
@@ -42,7 +50,7 @@ async def db_engine():
     url = _test_database_url()
     await _wait_for_database(url)
 
-    engine = create_async_engine(url)
+    engine = create_async_engine(url, poolclass=NullPool)
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.drop_all)

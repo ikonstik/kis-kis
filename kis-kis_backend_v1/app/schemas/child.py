@@ -51,6 +51,7 @@ class ChildResponse(ChildCreate):
     id: UUID = Field(...)
     parent_id: UUID = Field(...)
     created_at: datetime = Field(...)
+    stars_earned: int = Field(default=0, ge=0)
 
 
 class ChildListResponse(BaseSchema):

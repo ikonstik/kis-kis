@@ -18,6 +18,14 @@ class ChatSessionNotFoundError(DomainError):
     pass
 
 
+class AssignmentNotFoundError(DomainError):
+    pass
+
+
+class AssignmentSkipNotAllowedError(DomainError):
+    pass
+
+
 class NoActiveChatSessionError(DomainError):
     pass
 

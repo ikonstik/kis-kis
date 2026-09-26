@@ -21,12 +21,16 @@ class ChatSessionRepository(BaseRepository[ChatSession]):
         child_id: UUID,
         limit: int = 20,
         offset: int = 0,
+        kind: Optional[str] = None,
     ) -> Tuple[List[ChatSession], int]:
-        base = select(ChatSession).where(ChatSession.child_id == child_id)
+        filters = [ChatSession.child_id == child_id]
+        if kind:
+            filters.append(ChatSession.kind == kind)
+        base = select(ChatSession).where(*filters)
         count_query = (
             select(func.count())
             .select_from(ChatSession)
-            .where(ChatSession.child_id == child_id)
+            .where(*filters)
         )
         total = (await self.db.execute(count_query)).scalar_one()
 
@@ -38,10 +42,13 @@ class ChatSessionRepository(BaseRepository[ChatSession]):
         result = await self.db.execute(query)
         return list(result.scalars().all()), total
 
-    async def get_active_by_child_id(self, child_id: UUID) -> Optional[ChatSession]:
+    async def get_active_by_child_id(
+        self, child_id: UUID, kind: str = "chat"
+    ) -> Optional[ChatSession]:
         query = select(ChatSession).where(
             ChatSession.child_id == child_id,
             ChatSession.is_active == True,  # noqa: E712
+            ChatSession.kind == kind,
         ).limit(1)
         result = await self.db.execute(query)
         return result.scalars().first()

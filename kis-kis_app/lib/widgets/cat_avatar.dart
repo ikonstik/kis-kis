@@ -58,7 +58,9 @@ class _CatAvatarState extends ConsumerState<CatAvatar> {
   void initState() {
     super.initState();
     if (!CatAvatar.riveEnabled) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => widget.onReady?.call());
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => widget.onReady?.call(),
+      );
       return;
     }
 
@@ -234,20 +236,13 @@ class _CatAvatarState extends ConsumerState<CatAvatar> {
   }
 
   Widget _wrapAvatar(Widget avatar) {
-    final content = Opacity(
-      opacity: widget.opacity.clamp(0, 1),
-      child: avatar,
-    );
+    final content = Opacity(opacity: widget.opacity.clamp(0, 1), child: avatar);
 
     if (widget.expand) {
       return SizedBox.expand(child: content);
     }
 
-    return SizedBox(
-      width: widget.size,
-      height: widget.size,
-      child: content,
-    );
+    return SizedBox(width: widget.size, height: widget.size, child: content);
   }
 }
 
@@ -298,30 +293,27 @@ class _FallbackAvatarState extends State<_FallbackAvatar>
             : _bounce.value * 3;
         return Transform.translate(
           offset: Offset(0, -offset),
-          child: Transform.scale(
-            scale: scale,
-            child: child,
-          ),
+          child: Transform.scale(scale: scale, child: child),
         );
       },
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final emojiSize = (constraints.biggest.shortestSide * 0.4)
-              .clamp(48.0, 120.0);
+          final emojiSize = (constraints.biggest.shortestSide * 0.4).clamp(
+            48.0,
+            120.0,
+          );
           return Container(
             alignment: Alignment.center,
             decoration: widget.fit == BoxFit.cover
                 ? BoxDecoration(
                     gradient: LinearGradient(
                       colors: [
-                        Theme.of(context)
-                            .colorScheme
-                            .primary
-                            .withValues(alpha: 0.2),
-                        Theme.of(context)
-                            .colorScheme
-                            .secondary
-                            .withValues(alpha: 0.25),
+                        Theme.of(
+                          context,
+                        ).colorScheme.primary.withValues(alpha: 0.2),
+                        Theme.of(
+                          context,
+                        ).colorScheme.secondary.withValues(alpha: 0.25),
                       ],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
@@ -335,24 +327,19 @@ class _FallbackAvatarState extends State<_FallbackAvatar>
                 shape: BoxShape.circle,
                 gradient: LinearGradient(
                   colors: [
-                    Theme.of(context)
-                        .colorScheme
-                        .primary
-                        .withValues(alpha: 0.2),
-                    Theme.of(context)
-                        .colorScheme
-                        .secondary
-                        .withValues(alpha: 0.25),
+                    Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: 0.2),
+                    Theme.of(
+                      context,
+                    ).colorScheme.secondary.withValues(alpha: 0.25),
                   ],
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                 ),
               ),
               alignment: Alignment.center,
-              child: Text(
-                emoji,
-                style: TextStyle(fontSize: emojiSize),
-              ),
+              child: Text(emoji, style: TextStyle(fontSize: emojiSize)),
             ),
           );
         },

@@ -39,7 +39,9 @@ class _ChildLoginScreenState extends ConsumerState<ChildLoginScreen> {
     });
 
     try {
-      await ref.read(childSessionServiceProvider).saveChildSessionFromToken(token);
+      await ref
+          .read(childSessionServiceProvider)
+          .saveChildSessionFromToken(token);
       if (!mounted) return;
       setState(() => _avatarState = AvatarState.happy);
       await Future<void>.delayed(const Duration(milliseconds: 650));

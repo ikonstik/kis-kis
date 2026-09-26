@@ -133,6 +133,7 @@ http://localhost:8000/docs
 | `PATCH`  | `/parents/children/{child_id}` | Обновить данные ребёнка                |
 | `DELETE` | `/parents/children/{child_id}` | Удалить ребёнка и все связанные данные |
 | `POST`   | `/parents/children/{child_id}/token` | Выдать JWT для детского приложения |
+| `POST`   | `/parents/children/{child_id}/token/revoke` | Отозвать все ранее выданные JWT ребёнка |
 
 ---
 
@@ -143,6 +144,10 @@ http://localhost:8000/docs
 ```bash
 # Родитель выдаёт токен ребёнку
 curl -X POST "http://localhost:8000/api/v1/parents/children/{child_id}/token" \
+  -H "Authorization: Bearer PARENT_FIREBASE_TOKEN"
+
+# Родитель отзывает все ранее выданные токены ребёнка
+curl -X POST "http://localhost:8000/api/v1/parents/children/{child_id}/token/revoke" \
   -H "Authorization: Bearer PARENT_FIREBASE_TOKEN"
 
 # Ребёнок отправляет сообщение

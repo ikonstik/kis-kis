@@ -28,7 +28,7 @@ services:
       DB_HOST: db
       ENABLE_API_DOCS: ${ENABLE_API_DOCS:-false}
       RUN_MIGRATIONS: ${RUN_MIGRATIONS:-true}
-      UVICORN_WORKERS: ${UVICORN_WORKERS:-2}
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-1}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

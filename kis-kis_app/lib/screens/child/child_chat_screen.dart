@@ -83,10 +83,31 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
       orElse: () => 'cat',
     );
 
+    final stars = sessionAsync.maybeWhen(
+      data: (s) => s?.starsEarned ?? 0,
+      orElse: () => 0,
+    );
+    final isAssignment = chatState.sessionKind == 'assignment';
+    final canSend =
+        !chatState.isSending &&
+        !chatState.isSkipping &&
+        (!isAssignment || chatState.sessionId != null);
+    final showSkip =
+        isAssignment && chatState.canSkip && chatState.assignmentAttempts >= 3;
+
     return Scaffold(
       appBar: AppBar(
         title: Text('Привет, $childName!'),
         actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Center(
+              child: Text(
+                '$stars ★',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
           IconButton(
             onPressed: _logout,
             icon: const Icon(Icons.logout),
@@ -96,6 +117,24 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
       ),
       body: Column(
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'chat', label: Text('Чаты')),
+                ButtonSegment(value: 'assignment', label: Text('Задания')),
+              ],
+              selected: {chatState.sessionKind},
+              onSelectionChanged: chatState.isSending || chatState.isSkipping
+                  ? null
+                  : (values) {
+                      final kind = values.first;
+                      ref
+                          .read(chatControllerProvider.notifier)
+                          .loadActiveSession(kind: kind);
+                    },
+            ),
+          ),
           if (chatState.error != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -109,13 +148,14 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
             _ChatSessionBar(
               sessions: chatState.sessions,
               selectedSessionId: chatState.sessionId,
-              onNewChat: chatState.isSending
+              showNewChat: !isAssignment,
+              onNewChat: chatState.isSending || isAssignment
                   ? null
                   : () {
                       ref.read(chatControllerProvider.notifier).startNewChat();
                       _scrollToBottom();
                     },
-              onSelect: chatState.isSending
+              onSelect: chatState.isSending || chatState.isSkipping
                   ? null
                   : (sessionId) async {
                       await ref
@@ -123,6 +163,16 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
                           .selectSession(sessionId);
                       _scrollToBottom();
                     },
+            ),
+          if (isAssignment &&
+              !chatState.isLoading &&
+              chatState.sessions.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'Пока нет заданий. Родитель может составить их из истории чата.',
+                textAlign: TextAlign.center,
+              ),
             ),
           Expanded(
             child: chatState.isLoading
@@ -132,53 +182,92 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
                     avatarState: chatState.avatarState,
                     avatarType: avatarType,
                     scrollController: _scrollController,
+                    emptyHint: isAssignment
+                        ? 'Выбери задание сверху и отвечай своими словами.'
+                        : 'Спроси меня о домашке или школьной теме!',
                   ),
           ),
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _messageController,
-                      keyboardType: TextInputType.multiline,
-                      textInputAction: TextInputAction.newline,
-                      minLines: 1,
-                      maxLines: 2,
-                      decoration: InputDecoration(
-                        hintText: 'С какой задачей тебе помочь?',
-                        suffixIcon: chatState.isSending
-                            ? const Padding(
-                                padding: EdgeInsets.all(12),
-                                child: SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
+                  if (showSkip)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: chatState.isSkipping || chatState.isSending
+                            ? null
+                            : () async {
+                                await ref
+                                    .read(chatControllerProvider.notifier)
+                                    .skipCurrentTask();
+                                _scrollToBottom();
+                              },
+                        icon: chatState.isSkipping
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
                                 ),
                               )
-                            : null,
+                            : const Icon(Icons.skip_next, size: 18),
+                        label: const Text('Пропустить'),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  if (chatState.isSending) ...[
-                    IconButton.filledTonal(
-                      onPressed: () {
-                        ref.read(chatControllerProvider.notifier).stopResponse();
-                      },
-                      icon: const Icon(Icons.stop),
-                      tooltip: 'Остановить ответ',
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  Opacity(
-                    opacity: chatState.isSending ? 0.35 : 1,
-                    child: FloatingActionButton.small(
-                      onPressed: chatState.isSending ? null : _send,
-                      child: const Icon(Icons.send),
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _messageController,
+                          enabled: canSend || chatState.isSending,
+                          keyboardType: TextInputType.multiline,
+                          textInputAction: TextInputAction.newline,
+                          minLines: 1,
+                          maxLines: 2,
+                          decoration: InputDecoration(
+                            hintText: isAssignment
+                                ? 'Напиши ответ на задание'
+                                : 'С какой задачей тебе помочь?',
+                            suffixIcon:
+                                chatState.isSending || chatState.isSkipping
+                                ? const Padding(
+                                    padding: EdgeInsets.all(12),
+                                    child: SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    ),
+                                  )
+                                : null,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (chatState.isSending) ...[
+                        IconButton.filledTonal(
+                          onPressed: () {
+                            ref
+                                .read(chatControllerProvider.notifier)
+                                .stopResponse();
+                          },
+                          icon: const Icon(Icons.stop),
+                          tooltip: 'Остановить ответ',
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Opacity(
+                        opacity: canSend ? 1 : 0.35,
+                        child: FloatingActionButton.small(
+                          onPressed: canSend ? _send : null,
+                          child: const Icon(Icons.send),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -196,12 +285,14 @@ class _ChatSessionBar extends StatefulWidget {
     required this.selectedSessionId,
     required this.onSelect,
     required this.onNewChat,
+    this.showNewChat = true,
   });
 
   final List<ChatSession> sessions;
   final String? selectedSessionId;
   final ValueChanged<String>? onSelect;
   final VoidCallback? onNewChat;
+  final bool showNewChat;
 
   @override
   State<_ChatSessionBar> createState() => _ChatSessionBarState();
@@ -228,10 +319,10 @@ class _ChatSessionBarState extends State<_ChatSessionBar> {
           scrollDirection: Axis.horizontal,
           primary: false,
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-          itemCount: widget.sessions.length + 1,
+          itemCount: widget.sessions.length + (widget.showNewChat ? 1 : 0),
           separatorBuilder: (_, _) => const SizedBox(width: 8),
           itemBuilder: (context, index) {
-            if (index == 0) {
+            if (widget.showNewChat && index == 0) {
               return ActionChip(
                 avatar: const Icon(Icons.add, size: 18),
                 label: const Text('Новый'),
@@ -239,14 +330,12 @@ class _ChatSessionBarState extends State<_ChatSessionBar> {
               );
             }
 
-            final session = widget.sessions[index - 1];
+            final session =
+                widget.sessions[widget.showNewChat ? index - 1 : index];
             return ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 220),
               child: ChoiceChip(
-                label: Text(
-                  session.title,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                label: Text(session.title, overflow: TextOverflow.ellipsis),
                 selected: widget.selectedSessionId == session.id,
                 onSelected: widget.onSelect == null
                     ? null
@@ -266,12 +355,14 @@ class _ChatMessageArea extends StatelessWidget {
     required this.avatarState,
     required this.avatarType,
     required this.scrollController,
+    this.emptyHint = 'Спроси меня о домашке или школьной теме!',
   });
 
   final List<ChatMessage> messages;
   final AvatarState avatarState;
   final String avatarType;
   final ScrollController scrollController;
+  final String emptyHint;
 
   @override
   Widget build(BuildContext context) {
@@ -323,15 +414,17 @@ class _ChatMessageArea extends StatelessWidget {
                   ],
                 ),
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 16,
+                  ),
                   child: Text(
-                    'Спроси меня о домашке или школьной теме!',
+                    emptyHint,
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          color: colors.onSurface.withValues(alpha: 0.75),
-                          height: 1.35,
-                        ),
+                      color: colors.onSurface.withValues(alpha: 0.75),
+                      height: 1.35,
+                    ),
                   ),
                 ),
               ),
@@ -345,9 +438,7 @@ class _ChatMessageArea extends StatelessWidget {
             itemBuilder: (context, index) {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: ChatBubble(
-                  message: messages[index],
-                ),
+                child: ChatBubble(message: messages[index]),
               );
             },
           ),

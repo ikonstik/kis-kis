@@ -16,10 +16,7 @@ class ApiClient {
     Map<String, String>? query,
   }) async {
     final uri = _uri(path, query);
-    final response = await _client.get(
-      uri,
-      headers: _headers(token),
-    );
+    final response = await _client.get(uri, headers: _headers(token));
     return _decode(response);
   }
 
@@ -58,10 +55,7 @@ class ApiClient {
     Map<String, String>? query,
   }) async {
     final uri = _uri(path, query);
-    final response = await _client.delete(
-      uri,
-      headers: _headers(token),
-    );
+    final response = await _client.delete(uri, headers: _headers(token));
     if (response.statusCode == 204) return;
     _decode(response);
   }
@@ -94,15 +88,15 @@ class ApiClient {
 
   Uri _uri(String path, [Map<String, String>? query]) {
     final normalized = path.startsWith('/') ? path : '/$path';
-    return Uri.parse('${ApiConfig.apiUrl}$normalized').replace(
-      queryParameters: query?.isEmpty == true ? null : query,
-    );
+    return Uri.parse(
+      '${ApiConfig.apiUrl}$normalized',
+    ).replace(queryParameters: query?.isEmpty == true ? null : query);
   }
 
   Map<String, String> _headers(String token) => {
-        'Authorization': 'Bearer $token',
-        'Content-Type': 'application/json',
-      };
+    'Authorization': 'Bearer $token',
+    'Content-Type': 'application/json',
+  };
 
   Map<String, dynamic> _decode(http.Response response) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -133,10 +127,7 @@ class ApiClient {
         }
       }
     } catch (_) {}
-    return ApiException(
-      'Ошибка сервера ($statusCode)',
-      statusCode: statusCode,
-    );
+    return ApiException('Ошибка сервера ($statusCode)', statusCode: statusCode);
   }
 
   void dispose() => _client.close();

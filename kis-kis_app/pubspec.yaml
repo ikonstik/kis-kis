@@ -21,6 +21,8 @@ dependencies:
   rive: 0.13.20
   intl: ^0.20.2
   flutter_markdown: ^0.7.7
+  flutter_math_fork: ^0.7.4
+  markdown: ^7.3.1
 
 dev_dependencies:
   flutter_test:
