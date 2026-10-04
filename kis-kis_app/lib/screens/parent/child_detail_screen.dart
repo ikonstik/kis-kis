@@ -22,7 +22,7 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
   String? _token;
   bool _isLoadingToken = false;
   bool _isRevokingTokens = false;
-  bool _isSavingFilter = false;
+  bool _isSavingSettings = false;
   String? _error;
   List<Assignment> _assignments = [];
   int _starsEarned = 0;
@@ -141,77 +141,131 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
     }
   }
 
-  Future<void> _showFilterSettingsDialog(Child child) async {
-    final ruleController = TextEditingController(
-      text: child.customContentRule ?? '',
+  Future<void> _showSettingsDialog(Child child) async {
+    final instructionsController = TextEditingController(
+      text: child.customInstructions ?? '',
     );
+    var teachingProfile = child.teachingProfile;
+    var safetyLevel = child.safetyLevel;
 
-    final result = await showDialog<String?>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Кастомное условие'),
-          content: TextField(
-            controller: ruleController,
-            minLines: 4,
-            maxLines: 7,
-            decoration: const InputDecoration(
-              labelText: 'Условие для системного промпта',
-              hintText: 'Например: отвечать только про математику и чтение',
-              alignLabelWithHint: true,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Отмена'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, ''),
-              child: const Text('Очистить'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final rule = ruleController.text.trim();
-                if (rule.isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Введите кастомное условие или нажмите очистить',
+    final result =
+        await showDialog<
+          ({
+            String teachingProfile,
+            String safetyLevel,
+            String customInstructions,
+          })
+        >(
+          context: context,
+          builder: (context) {
+            return StatefulBuilder(
+              builder: (context, setDialogState) => AlertDialog(
+                title: const Text('Настройки ассистента'),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DropdownButtonFormField<String>(
+                        initialValue: teachingProfile,
+                        decoration: const InputDecoration(
+                          labelText: 'Стиль обучения',
+                        ),
+                        items: teachingProfiles
+                            .map(
+                              (profile) => DropdownMenuItem(
+                                value: profile,
+                                child: Text(
+                                  teachingProfileLabels[profile] ?? profile,
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setDialogState(() => teachingProfile = value);
+                          }
+                        },
                       ),
-                    ),
-                  );
-                  return;
-                }
-                Navigator.pop(context, rule);
-              },
-              child: const Text('Сохранить'),
-            ),
-          ],
+                      const SizedBox(height: 16),
+                      DropdownButtonFormField<String>(
+                        initialValue: safetyLevel,
+                        decoration: const InputDecoration(
+                          labelText: 'Уровень безопасности',
+                        ),
+                        items: safetyLevels
+                            .map(
+                              (level) => DropdownMenuItem(
+                                value: level,
+                                child: Text(safetyLevelLabels[level] ?? level),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) {
+                          if (value != null) {
+                            setDialogState(() => safetyLevel = value);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Базовую безопасность отключить нельзя. Усиленный режим '
+                        'добавляет более строгие ограничения.',
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: instructionsController,
+                        minLines: 4,
+                        maxLines: 7,
+                        decoration: const InputDecoration(
+                          labelText: 'Дополнительные инструкции',
+                          hintText:
+                              'Например: чаще приводить примеры из биологии',
+                          alignLabelWithHint: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Отмена'),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context, (
+                      teachingProfile: teachingProfile,
+                      safetyLevel: safetyLevel,
+                      customInstructions: instructionsController.text,
+                    )),
+                    child: const Text('Сохранить'),
+                  ),
+                ],
+              ),
+            );
+          },
         );
-      },
-    );
 
-    ruleController.dispose();
+    instructionsController.dispose();
     if (result == null || !mounted) return;
 
     setState(() {
-      _isSavingFilter = true;
+      _isSavingSettings = true;
       _error = null;
     });
     try {
-      final rule = result.trim();
       await ref
           .read(childrenProvider.notifier)
-          .updateChildContentFilter(
+          .updateChildSettings(
             childId: child.id,
-            contentFilterMode: rule.isEmpty ? 'school' : 'custom',
-            customContentRule: rule.isEmpty ? null : rule,
+            teachingProfile: result.teachingProfile,
+            safetyLevel: result.safetyLevel,
+            customInstructions: result.customInstructions,
           );
     } catch (e) {
       setState(() => _error = e.toString());
     } finally {
-      if (mounted) setState(() => _isSavingFilter = false);
+      if (mounted) setState(() => _isSavingSettings = false);
     }
   }
 
@@ -233,18 +287,36 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  child: Row(
                     children: [
-                      Text(
-                        child.name,
-                        style: Theme.of(context).textTheme.headlineSmall,
+                      CircleAvatar(
+                        radius: 30,
+                        backgroundColor: const Color(0xFFF0C4A8),
+                        child: Text(switch (child.avatarType) {
+                          'fox' => '🦊',
+                          'bear' => '🐻',
+                          'owl' => '🦉',
+                          'dog' => '🐶',
+                          _ => '🐱',
+                        }, style: const TextStyle(fontSize: 28)),
                       ),
-                      const SizedBox(height: 8),
-                      Text('${child.avatarLabel} · ${child.gradeLabel}'),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Звёзды: ${!_loadingAssignments ? _starsEarned : child.starsEarned} ★',
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              child.name,
+                              style: Theme.of(context).textTheme.headlineSmall,
+                            ),
+                            const SizedBox(height: 6),
+                            Text('${child.avatarLabel} · ${child.gradeLabel}'),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Звёзды: ${!_loadingAssignments ? _starsEarned : child.starsEarned} ★',
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -258,31 +330,36 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Кастомное условие ассистента',
+                        'Настройки ассистента',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       const SizedBox(height: 8),
-                      if (child.customContentRule != null &&
-                          child.customContentRule!.isNotEmpty)
+                      Text('Стиль обучения: ${child.teachingProfileLabel}'),
+                      Text('Безопасность: ${child.safetyLevelLabel}'),
+                      const SizedBox(height: 8),
+                      const Text('Базовую безопасность отключить нельзя.'),
+                      const SizedBox(height: 8),
+                      if (child.customInstructions != null &&
+                          child.customInstructions!.isNotEmpty)
                         Text(
-                          child.customContentRule!,
+                          child.customInstructions!,
                           style: TextStyle(color: Colors.grey.shade700),
                         )
                       else
                         Text(
-                          'Кастомное условие не задано',
+                          'Дополнительные инструкции не заданы',
                           style: TextStyle(color: Colors.grey.shade600),
                         ),
                       const SizedBox(height: 12),
                       OutlinedButton.icon(
-                        onPressed: _isSavingFilter
+                        onPressed: _isSavingSettings
                             ? null
-                            : () => _showFilterSettingsDialog(child),
+                            : () => _showSettingsDialog(child),
                         icon: const Icon(Icons.tune),
                         label: Text(
-                          _isSavingFilter
+                          _isSavingSettings
                               ? 'Сохранение...'
-                              : 'Добавить условие',
+                              : 'Изменить настройки',
                         ),
                       ),
                     ],
@@ -337,6 +414,13 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
                     context.push('/parent/children/${child.id}/history'),
                 icon: const Icon(Icons.history),
                 label: const Text('История сообщений'),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    context.push('/parent/children/${child.id}/safety-events'),
+                icon: const Icon(Icons.health_and_safety_outlined),
+                label: const Text('Журнал безопасности'),
               ),
               const SizedBox(height: 12),
               ElevatedButton.icon(

@@ -22,7 +22,7 @@ from app.schemas.assignment import (
     AssignmentSkipRequest,
     AssignmentSkipResponse,
 )
-from app.schemas.child import ChildResponse
+from app.schemas.child import ChildProfileResponse
 from app.schemas.chat_session import (
     ChatSessionCreate,
     ChatSessionResponse,
@@ -36,13 +36,13 @@ from app.services.llm.service import LLMService, get_llm_service
 router = APIRouter(prefix="/chat", tags=["Chat"])
 
 
-@router.get("/profile", response_model=ChildResponse)
+@router.get("/profile", response_model=ChildProfileResponse)
 @limiter.limit(settings.chat_rate_limit, key_func=get_chat_rate_limit_key)
 async def get_child_profile(
     request: Request,
     access: ChatAccess = Depends(get_chat_access),
     chat_service: ChatService = Depends(get_chat_service),
-) -> ChildResponse:
+) -> ChildProfileResponse:
     if not access.is_child_session or access.scoped_child_id is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

@@ -77,7 +77,7 @@ class GigaChatService:
         messages: List[Dict[str, str]],
         temperature: float = 0.7,
         max_tokens: int = 2048,
-    ) -> AsyncGenerator[str, None]:
+    ) -> AsyncGenerator[tuple[str, Optional[int]], None]:
         logger.info(
             "Starting streaming from GigaChat",
             message_count=len(messages),
@@ -96,8 +96,15 @@ class GigaChatService:
             )
 
             async for chunk in self.client.astream(chat_request):
+                content = ""
                 if chunk.choices and chunk.choices[0].delta.content:
-                    yield chunk.choices[0].delta.content
+                    content = chunk.choices[0].delta.content
+                usage = getattr(chunk, "usage", None)
+                tokens_used = (
+                    getattr(usage, "total_tokens", None) if usage is not None else None
+                )
+                if content or tokens_used is not None:
+                    yield content, tokens_used
 
         except Exception as e:
             logger.error("GigaChat streaming failed", error=str(e), exc_info=True)

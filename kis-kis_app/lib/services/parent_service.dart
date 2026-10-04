@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/assignment.dart';
 import '../models/child.dart';
+import '../models/safety_event.dart';
 import 'api_client.dart';
 import 'auth_service.dart';
 
@@ -29,18 +30,21 @@ class ParentService {
     required String name,
     int? grade,
     String avatarType = 'cat',
-    String contentFilterMode = 'school',
-    String? customContentRule,
+    String teachingProfile = 'mentor',
+    String safetyLevel = 'standard',
+    String? customInstructions,
   }) async {
     final token = await _authService.getFirebaseIdToken();
     final body = <String, dynamic>{
       'name': name.trim(),
       'avatar_type': avatarType,
-      'content_filter_mode': contentFilterMode,
+      'teaching_profile': teachingProfile,
+      'safety_level': safetyLevel,
     };
     if (grade != null) body['grade'] = grade;
-    if (customContentRule != null) {
-      body['custom_content_rule'] = customContentRule;
+    final instructions = customInstructions?.trim();
+    if (instructions != null && instructions.isNotEmpty) {
+      body['custom_instructions'] = instructions;
     }
 
     final json = await _apiClient.post(
@@ -56,23 +60,25 @@ class ParentService {
     String? name,
     int? grade,
     String? avatarType,
-    String? contentFilterMode,
-    String? customContentRule,
+    String? teachingProfile,
+    String? safetyLevel,
+    String? customInstructions,
   }) async {
     final token = await _authService.getFirebaseIdToken();
     final body = <String, dynamic>{};
     if (name != null) body['name'] = name.trim();
     if (grade != null) body['grade'] = grade;
     if (avatarType != null) body['avatar_type'] = avatarType;
-    if (contentFilterMode != null) {
-      body['content_filter_mode'] = contentFilterMode;
+    if (teachingProfile != null) {
+      body['teaching_profile'] = teachingProfile;
     }
-    if (customContentRule != null) {
-      body['custom_content_rule'] = customContentRule.trim().isEmpty
+    if (safetyLevel != null) {
+      body['safety_level'] = safetyLevel;
+    }
+    if (customInstructions != null) {
+      body['custom_instructions'] = customInstructions.trim().isEmpty
           ? null
-          : customContentRule.trim();
-    } else if (contentFilterMode != null && contentFilterMode != 'custom') {
-      body['custom_content_rule'] = null;
+          : customInstructions.trim();
     }
 
     final json = await _apiClient.patch(
@@ -81,6 +87,42 @@ class ParentService {
       body: body,
     );
     return Child.fromJson(json);
+  }
+
+  Future<Child> updateChildSettings(
+    String childId, {
+    required String teachingProfile,
+    required String safetyLevel,
+    String? customInstructions,
+  }) async {
+    final token = await _authService.getFirebaseIdToken();
+    final instructions = customInstructions?.trim();
+    final json = await _apiClient.patch(
+      '/parents/children/$childId',
+      token: token,
+      body: {
+        'teaching_profile': teachingProfile,
+        'safety_level': safetyLevel,
+        'custom_instructions': instructions == null || instructions.isEmpty
+            ? null
+            : instructions,
+      },
+    );
+    return Child.fromJson(json);
+  }
+
+  Future<SafetyEventPage> fetchSafetyEvents(
+    String childId, {
+    int limit = 20,
+    int offset = 0,
+  }) async {
+    final token = await _authService.getFirebaseIdToken();
+    final json = await _apiClient.get(
+      '/parents/children/$childId/safety-events',
+      token: token,
+      query: {'limit': '$limit', 'offset': '$offset'},
+    );
+    return SafetyEventPage.fromJson(json);
   }
 
   Future<void> deleteChild(String childId) async {

@@ -6,6 +6,8 @@ import '../../models/child.dart';
 import '../../providers/app_providers.dart';
 import '../../services/auth_service.dart';
 import '../../services/child_session_service.dart';
+import '../../theme/app_colors.dart';
+import '../../widgets/appear.dart';
 
 class ParentHomeScreen extends ConsumerWidget {
   const ParentHomeScreen({super.key});
@@ -25,47 +27,63 @@ class ParentHomeScreen extends ConsumerWidget {
               await ref.read(authServiceProvider).signOut();
               if (context.mounted) context.go('/');
             },
-            icon: const Icon(Icons.logout),
+            icon: const Icon(Icons.logout_rounded),
             tooltip: 'Выйти',
           ),
         ],
       ),
       body: RefreshIndicator(
+        color: AppColors.clay,
         onRefresh: () => ref.read(childrenProvider.notifier).refresh(),
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
           children: [
             userAsync.when(
-              data: (user) => Text(
-                user != null ? 'Привет, ${user.email}' : '',
-                style: Theme.of(context).textTheme.titleMedium,
+              data: (user) => Appear(
+                child: Text(
+                  user != null ? 'Привет, ${user.email}' : '',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
               loading: () => const SizedBox.shrink(),
-              error: (_, __) => const SizedBox.shrink(),
+              error: (_, _) => const SizedBox.shrink(),
             ),
             const SizedBox(height: 8),
-            Text(
-              'Добавьте ребёнка и выдайте ему токен для входа на его устройстве.',
-              style: TextStyle(color: Colors.grey.shade700),
+            Appear(
+              index: 1,
+              child: Text(
+                'Добавьте ребёнка и выдайте ему токен для входа на его устройстве.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: AppColors.cocoaMuted,
+                  height: 1.4,
+                ),
+              ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
             childrenAsync.when(
               data: (children) {
                 if (children.isEmpty) {
-                  return const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text(
-                        'Пока нет детей. Нажмите + чтобы добавить первого.',
-                        textAlign: TextAlign.center,
+                  return const Appear(
+                    index: 2,
+                    child: Card(
+                      child: Padding(
+                        padding: EdgeInsets.all(28),
+                        child: Text(
+                          'Пока нет детей. Нажмите + чтобы добавить первого.',
+                          textAlign: TextAlign.center,
+                        ),
                       ),
                     ),
                   );
                 }
                 return Column(
-                  children: children
-                      .map((child) => _ChildCard(child: child))
-                      .toList(),
+                  children: [
+                    for (var i = 0; i < children.length; i++)
+                      Appear(
+                        index: i + 2,
+                        child: _ChildCard(child: children[i]),
+                      ),
+                  ],
                 );
               },
               loading: () => const Center(child: CircularProgressIndicator()),
@@ -76,7 +94,7 @@ class ParentHomeScreen extends ConsumerWidget {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => context.push('/parent/children/add'),
-        icon: const Icon(Icons.add),
+        icon: const Icon(Icons.add_rounded),
         label: const Text('Добавить'),
       ),
     );
@@ -92,23 +110,63 @@ class _ChildCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
-      child: ListTile(
-        contentPadding: const EdgeInsets.all(16),
-        leading: CircleAvatar(
-          backgroundColor: Theme.of(
-            context,
-          ).colorScheme.primary.withValues(alpha: 0.15),
-          child: Text(_emoji(child.avatarType)),
-        ),
-        title: Text(
-          child.name,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-        subtitle: Text(
-          '${child.avatarLabel} · ${child.gradeLabel} · ${child.starsEarned} ★',
-        ),
-        trailing: const Icon(Icons.chevron_right),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(22),
         onTap: () => context.push('/parent/children/${child.id}'),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 26,
+                backgroundColor: AppColors.blush,
+                child: Text(
+                  _emoji(child.avatarType),
+                  style: const TextStyle(fontSize: 24),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      child.name,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 17,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${child.avatarLabel} · ${child.gradeLabel}',
+                      style: const TextStyle(color: AppColors.cocoaMuted),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.sand,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  '${child.starsEarned} ★',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.cocoaMuted,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

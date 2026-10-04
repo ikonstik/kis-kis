@@ -15,14 +15,18 @@ class AddChildScreen extends ConsumerStatefulWidget {
 class _AddChildScreenState extends ConsumerState<AddChildScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
+  final _customInstructionsController = TextEditingController();
   int? _grade;
   String _avatarType = 'cat';
+  String _teachingProfile = 'mentor';
+  String _safetyLevel = 'standard';
   bool _isLoading = false;
   String? _error;
 
   @override
   void dispose() {
     _nameController.dispose();
+    _customInstructionsController.dispose();
     super.dispose();
   }
 
@@ -41,6 +45,9 @@ class _AddChildScreenState extends ConsumerState<AddChildScreen> {
             name: _nameController.text,
             grade: _grade,
             avatarType: _avatarType,
+            teachingProfile: _teachingProfile,
+            safetyLevel: _safetyLevel,
+            customInstructions: _customInstructionsController.text,
           );
       if (mounted) context.pop();
     } catch (e) {
@@ -70,7 +77,7 @@ class _AddChildScreenState extends ConsumerState<AddChildScreen> {
                 ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<int>(
-                  value: _grade,
+                  initialValue: _grade,
                   decoration: const InputDecoration(labelText: 'Класс'),
                   items: [
                     const DropdownMenuItem(
@@ -100,6 +107,56 @@ class _AddChildScreenState extends ConsumerState<AddChildScreen> {
                       onSelected: (_) => setState(() => _avatarType = type),
                     );
                   }).toList(),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'Стиль обучения',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: teachingProfiles.map((profile) {
+                    return ChoiceChip(
+                      label: Text(teachingProfileLabels[profile] ?? profile),
+                      selected: _teachingProfile == profile,
+                      onSelected: (_) =>
+                          setState(() => _teachingProfile = profile),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'Уровень безопасности',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: safetyLevels.map((level) {
+                    return ChoiceChip(
+                      label: Text(safetyLevelLabels[level] ?? level),
+                      selected: _safetyLevel == level,
+                      onSelected: (_) => setState(() => _safetyLevel = level),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Базовую безопасность отключить нельзя. Усиленный режим '
+                  'добавляет более строгие ограничения.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _customInstructionsController,
+                  minLines: 3,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    labelText: 'Дополнительные инструкции',
+                    hintText: 'Например: чаще приводить примеры из биологии',
+                    alignLabelWithHint: true,
+                  ),
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 12),

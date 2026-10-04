@@ -23,10 +23,13 @@ class Child(Base):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     avatar_type: Mapped[str] = mapped_column(String(50), default="fox")
     grade: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    content_filter_mode: Mapped[str] = mapped_column(
-        String(20), nullable=False, default="school"
+    teaching_profile: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="mentor"
     )
-    custom_content_rule: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    safety_level: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="standard"
+    )
+    custom_instructions: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     stars_earned: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

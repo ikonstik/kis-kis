@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'router/app_router.dart';
 import 'theme/app_theme.dart';
+import 'widgets/warm_backdrop.dart';
 
 class KisKisApp extends ConsumerWidget {
   const KisKisApp({super.key});
@@ -15,6 +16,9 @@ class KisKisApp extends ConsumerWidget {
       title: 'Kis-Kis',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
+      builder: (context, child) {
+        return WarmBackdrop(child: child ?? const SizedBox.shrink());
+      },
       routerConfig: router,
     );
   }

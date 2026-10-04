@@ -19,6 +19,7 @@ from app.repositories.assignment_repo import AssignmentRepository, AssignmentTas
 from app.repositories.chat_session_repo import ChatSessionRepository
 from app.repositories.child_repo import ChildRepository
 from app.repositories.message_repo import MessageRepository
+from app.repositories.prefilter_hit_repo import PrefilterHitRepository
 from app.repositories.user_repo import UserRepository
 from app.schemas.assignment import (
     AssignmentListResponse,
@@ -27,6 +28,7 @@ from app.schemas.assignment import (
     AssignmentTaskResponse,
 )
 from app.services.llm.service import LLMService
+from app.services.content_safety import scan_input, scan_output
 
 logger = structlog.get_logger()
 
@@ -38,6 +40,7 @@ class AssignmentService(TransactionMixin):
         self.child_repo = ChildRepository(db)
         self.session_repo = ChatSessionRepository(db)
         self.message_repo = MessageRepository(db)
+        self.prefilter_hit_repo = PrefilterHitRepository(db)
         self.assignment_repo = AssignmentRepository(db)
         self.task_repo = AssignmentTaskRepository(db)
 
@@ -84,6 +87,32 @@ class AssignmentService(TransactionMixin):
         if not child or child.parent_id != parent.id:
             raise ChildNotFoundError("Child not found for this parent")
         return child
+
+    async def _record_safety_event(
+        self,
+        child,
+        user_message: str,
+        category: str,
+        source: str = "input",
+        action: str = "blocked",
+    ) -> None:
+        await self.prefilter_hit_repo.create(
+            {
+                "child_id": child.id,
+                "parent_id": child.parent_id,
+                "user_message": user_message,
+                "matched_category": category,
+                "source": source,
+                "action": action,
+            }
+        )
+        logger.warning(
+            "Assignment safety event",
+            child_id=str(child.id),
+            category=category,
+            source=source,
+            action=action,
+        )
 
     async def create_from_session(
         self,
@@ -300,6 +329,16 @@ class AssignmentService(TransactionMixin):
                 task_prompt=current.prompt,
                 check_rubric=current.check_rubric,
             )
+            output_decision = scan_output(explanation)
+            if output_decision:
+                await self._record_safety_event(
+                    child,
+                    "Пропустить задание",
+                    output_decision.category,
+                    source="output",
+                    action="replaced",
+                )
+                explanation = output_decision.response
             current.status = "skipped"
             current.feedback = explanation
             current.answered_at = utc_now()
@@ -387,6 +426,45 @@ class AssignmentService(TransactionMixin):
         child = await self.child_repo.get_by_id(child_id)
         if not child:
             raise ChildNotFoundError(f"Child with id {child_id} not found")
+        safety_decision = scan_input(
+            user_message,
+            getattr(child, "safety_level", "standard"),
+        )
+        if safety_decision:
+            await self.message_repo.create(
+                {
+                    "chat_session_id": session_id,
+                    "role": "user",
+                    "content": user_message,
+                    "model_used": "gigachat",
+                    "tokens_used": 0,
+                }
+            )
+            await self._record_safety_event(
+                child,
+                user_message,
+                safety_decision.category,
+            )
+            await self.message_repo.create(
+                {
+                    "chat_session_id": session_id,
+                    "role": "assistant",
+                    "content": safety_decision.response,
+                    "model_used": "gigachat",
+                    "tokens_used": 0,
+                }
+            )
+            await self.session_repo.update(session_id, {"updated_at": utc_now()})
+            await self._commit()
+            progress = self._progress_response(assignment)
+            return safety_decision.response, session_id, {
+                "stars_earned": child.stars_earned,
+                "title": assignment.title,
+                "attempts": progress.attempts,
+                "can_skip": progress.can_skip,
+                "task_position": progress.task_position,
+                "tasks_total": progress.tasks_total,
+            }
         stars_total = child.stars_earned
 
         pending = next(
@@ -445,6 +523,16 @@ class AssignmentService(TransactionMixin):
             check_rubric=pending.check_rubric,
             child_answer=user_message,
         )
+        output_decision = scan_output(str(check.get("feedback") or ""))
+        if output_decision:
+            await self._record_safety_event(
+                child,
+                user_message,
+                output_decision.category,
+                source="output",
+                action="replaced",
+            )
+            check["feedback"] = output_decision.response
         parts: List[str] = []
         if check["correct"]:
             pending.status = "correct"

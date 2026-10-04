@@ -42,7 +42,7 @@ cp .env.example .env
 
  - CHILD_TOKEN_SECRET — секрет для JWT-сессий ребёнка (минимум 32 символа)
 
- - CHILD_TOKEN_TTL_SECONDS, CHAT_RATE_LIMIT, FALLBACK_CACHE_TTL, FALLBACK_CACHE_MAX_SIZE
+ - CHILD_TOKEN_TTL_SECONDS, CHAT_RATE_LIMIT
 ```
 
 ### 3. Запуск приложения

@@ -110,7 +110,7 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
           ),
           IconButton(
             onPressed: _logout,
-            icon: const Icon(Icons.logout),
+            icon: const Icon(Icons.logout_rounded),
             tooltip: 'Выйти',
           ),
         ],
@@ -213,61 +213,82 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
                                   strokeWidth: 2,
                                 ),
                               )
-                            : const Icon(Icons.skip_next, size: 18),
+                            : const Icon(Icons.skip_next_rounded, size: 18),
                         label: const Text('Пропустить'),
                       ),
                     ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _messageController,
-                          enabled: canSend || chatState.isSending,
-                          keyboardType: TextInputType.multiline,
-                          textInputAction: TextInputAction.newline,
-                          minLines: 1,
-                          maxLines: 2,
-                          decoration: InputDecoration(
-                            hintText: isAssignment
-                                ? 'Напиши ответ на задание'
-                                : 'С какой задачей тебе помочь?',
-                            suffixIcon:
-                                chatState.isSending || chatState.isSkipping
-                                ? const Padding(
-                                    padding: EdgeInsets.all(12),
-                                    child: SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.78),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outline,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _messageController,
+                            enabled: canSend || chatState.isSending,
+                            keyboardType: TextInputType.multiline,
+                            textInputAction: TextInputAction.newline,
+                            minLines: 1,
+                            maxLines: 2,
+                            decoration: InputDecoration(
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              hintText: isAssignment
+                                  ? 'Напиши ответ на задание'
+                                  : 'С какой задачей тебе помочь?',
+                              suffixIcon:
+                                  chatState.isSending || chatState.isSkipping
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(12),
+                                      child: SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
                                       ),
-                                    ),
-                                  )
-                                : null,
+                                    )
+                                  : null,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      if (chatState.isSending) ...[
-                        IconButton.filledTonal(
-                          onPressed: () {
-                            ref
-                                .read(chatControllerProvider.notifier)
-                                .stopResponse();
-                          },
-                          icon: const Icon(Icons.stop),
-                          tooltip: 'Остановить ответ',
-                        ),
                         const SizedBox(width: 8),
-                      ],
-                      Opacity(
-                        opacity: canSend ? 1 : 0.35,
-                        child: FloatingActionButton.small(
-                          onPressed: canSend ? _send : null,
-                          child: const Icon(Icons.send),
+                        if (chatState.isSending) ...[
+                          IconButton.filledTonal(
+                            onPressed: () {
+                              ref
+                                  .read(chatControllerProvider.notifier)
+                                  .stopResponse();
+                            },
+                            icon: const Icon(Icons.stop_rounded),
+                            tooltip: 'Остановить ответ',
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        AnimatedScale(
+                          scale: canSend ? 1 : 0.92,
+                          duration: const Duration(milliseconds: 180),
+                          child: Opacity(
+                            opacity: canSend ? 1 : 0.35,
+                            child: FloatingActionButton.small(
+                              heroTag: 'send-message',
+                              onPressed: canSend ? _send : null,
+                              child: const Icon(Icons.send_rounded),
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -403,15 +424,9 @@ class _ChatMessageArea extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: colors.surface.withValues(alpha: 0.9),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.08),
-                      blurRadius: 16,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
+                  color: colors.surface.withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: colors.outline),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(

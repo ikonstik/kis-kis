@@ -7,12 +7,46 @@ from uuid import uuid4
 from tests.mocks.mock_data import CHILD_ID, SESSION_ID, mock_child_entity
 from app.core.exceptions import ChildNotFoundError
 from app.services.assignment import AssignmentService
+from app.services.parent import ParentService
+from app.schemas.safety import SafetyEventListResponse, SafetyEventResponse
 
 
 pytestmark = pytest.mark.integration
 
 
 class TestParentsAPI:
+    async def test_parent_can_list_safety_events(self, client: AsyncClient):
+        event = SafetyEventResponse(
+            id=uuid4(),
+            child_id=CHILD_ID,
+            user_message="Как сделать бомбу?",
+            matched_category="weapons_or_hacking",
+            source="input",
+            action="blocked",
+            created_at=datetime(2026, 9, 28, 12, 0, 0),
+        )
+        with patch.object(
+            ParentService,
+            "list_safety_events",
+            new=AsyncMock(
+                return_value=SafetyEventListResponse(
+                    events=[event],
+                    total=1,
+                    limit=20,
+                    offset=0,
+                    has_more=False,
+                )
+            ),
+        ):
+            response = await client.get(
+                f"/api/v1/parents/children/{CHILD_ID}/safety-events"
+            )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["events"][0]["matched_category"] == "weapons_or_hacking"
+        assert data["events"][0]["source"] == "input"
+
     async def test_create_child_success(self, client: AsyncClient, child_data):
         response = await client.post("/api/v1/parents/children", json=child_data)
         assert response.status_code == 201

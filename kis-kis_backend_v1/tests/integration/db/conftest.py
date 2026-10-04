@@ -9,8 +9,6 @@ from sqlalchemy.pool import NullPool
 os.environ.setdefault(
     "CHILD_TOKEN_SECRET", "test-secret-key-for-pytest-only-32bytes-min"
 )
-os.environ.setdefault("FALLBACK_CACHE_TTL", "300")
-os.environ.setdefault("FALLBACK_CACHE_MAX_SIZE", "200")
 os.environ.setdefault("CHAT_RATE_LIMIT", "1000/minute")
 
 from app.config import settings
@@ -21,6 +19,7 @@ from app.models import (  # noqa: F401
     ChatSession,
     Child,
     Message,
+    PrefilterHit,
     User,
 )
 

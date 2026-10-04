@@ -16,7 +16,6 @@ from app.services.firebase import init_firebase
 from app.core.logging import setup_logging
 from app.services.llm.gigachat import close_gigachat_service
 
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     setup_logging()

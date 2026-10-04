@@ -3,15 +3,10 @@ import os
 os.environ.setdefault(
     "CHILD_TOKEN_SECRET", "test-secret-key-for-pytest-only-32bytes-min"
 )
-os.environ.setdefault("FALLBACK_CACHE_TTL", "300")
-os.environ.setdefault("FALLBACK_CACHE_MAX_SIZE", "200")
 os.environ.setdefault("CHAT_RATE_LIMIT", "1000/minute")
 
 import pytest
 from unittest.mock import AsyncMock, patch
-
-from app.core.chat_access import ChatAccess
-
 
 from tests.mocks.mock_data import (
     mock_user,
@@ -77,6 +72,13 @@ def mock_message_repository():
 
 
 @pytest.fixture
+def mock_prefilter_hit_repository():
+    repo = AsyncMock()
+    repo.create.return_value = AsyncMock()
+    return repo
+
+
+@pytest.fixture
 def mock_db_session():
     """Создаёт мок для сессии БД."""
     session = AsyncMock()
@@ -122,6 +124,7 @@ def mock_chat_service(
     mock_child_repository,
     mock_chat_session_repository,
     mock_message_repository,
+    mock_prefilter_hit_repository,
     mock_db_session,
 ):
     with (
@@ -134,6 +137,10 @@ def mock_chat_service(
         patch(
             "app.services.chat.MessageRepository", return_value=mock_message_repository
         ),
+        patch(
+            "app.services.chat.PrefilterHitRepository",
+            return_value=mock_prefilter_hit_repository,
+        ),
     ):
         from app.services.chat import ChatService
 
@@ -142,6 +149,7 @@ def mock_chat_service(
         service.child_repo = mock_child_repository
         service.session_repo = mock_chat_session_repository
         service.message_repo = mock_message_repository
+        service.prefilter_hit_repo = mock_prefilter_hit_repository
         service._verify_child_access = AsyncMock()
         service.get_child_by_id = AsyncMock(return_value=mock_child_entity())
         service.get_conversation_history = AsyncMock(

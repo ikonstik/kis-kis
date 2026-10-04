@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../services/auth_service.dart';
+import '../../theme/app_colors.dart';
+import '../../widgets/appear.dart';
 import '../../widgets/auth_field_decoration.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
@@ -80,6 +82,25 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const Appear(
+                  child: Text(
+                    'Создайте аккаунт',
+                    style: TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.cocoa,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Appear(
+                  index: 1,
+                  child: Text(
+                    'Один профиль родителя — несколько детей и их прогресс.',
+                    style: TextStyle(color: AppColors.cocoaMuted, height: 1.4),
+                  ),
+                ),
+                const SizedBox(height: 24),
                 TextFormField(
                   focusNode: _emailFocusNode,
                   autofocus: true,

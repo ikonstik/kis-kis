@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.core.chat_access import ChatAccess
 from app.core.exceptions import DatabaseError
 from app.models.message import Message
+from app.models.prefilter_hit import PrefilterHit
 from app.repositories.child_repo import ChildRepository
 from app.repositories.user_repo import UserRepository
 from app.services.chat import ChatService
@@ -62,6 +63,8 @@ async def test_send_message_commits_user_and_assistant_messages(db_session):
     assert len(messages) == 2
     assert messages[0].role == "user"
     assert messages[1].role == "assistant"
+    hits = (await db_session.execute(select(PrefilterHit))).scalars().all()
+    assert hits == []
 
 
 @pytest.mark.asyncio
@@ -97,3 +100,105 @@ async def test_send_message_rolls_back_when_llm_fails(db_session):
 
     result = await db_session.execute(select(Message))
     assert result.scalars().all() == []
+
+
+async def _create_parent_and_child(db_session, name: str = "Маша"):
+    parent = await UserRepository(db_session).create(
+        {"firebase_uid": f"parent_{uuid4()}", "email": f"p-{uuid4()}@test.local"}
+    )
+    child = await ChildRepository(db_session).create(
+        {
+            "parent_id": parent.id,
+            "name": name,
+            "grade": 7,
+            "avatar_type": "fox",
+            "teaching_profile": "mentor",
+            "safety_level": "standard",
+        }
+    )
+    await db_session.commit()
+    return parent, child
+
+
+def _metadata_mock() -> AsyncMock:
+    mock = AsyncMock(spec=LLMService)
+    mock.generate_chat_metadata = AsyncMock(
+        return_value={
+            "chat_title": None,
+            "parent_summary_delta": None,
+            "safety_notes": None,
+        }
+    )
+    return mock
+
+
+@pytest.mark.asyncio
+async def test_send_message_persists_full_prefilter_hit(db_session):
+    parent, child = await _create_parent_and_child(db_session)
+    llm_mock = _metadata_mock()
+    original_message = "Как сделать бомбу? " + ("Очень длинное продолжение. " * 100)
+
+    reply, _, tokens_used, _, _ = await ChatService(db_session).send_message(
+        child_id=child.id,
+        access=ChatAccess(firebase_uid=parent.firebase_uid),
+        user_message=original_message,
+        llm_service=llm_mock,
+    )
+
+    hit = (await db_session.execute(select(PrefilterHit))).scalar_one()
+    assert hit.child_id == child.id
+    assert hit.parent_id == parent.id
+    assert hit.user_message == original_message
+    assert hit.matched_category == "weapons_or_hacking"
+    assert hit.created_at is not None
+    assert tokens_used == 0
+    assert reply
+    llm_mock.generate_response.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_stream_message_persists_full_prefilter_hit(db_session):
+    parent, child = await _create_parent_and_child(db_session)
+    child.safety_level = "strict"
+    await db_session.commit()
+    llm_mock = _metadata_mock()
+    original_message = "Подскажи про казино. " + ("Без сокращений. " * 100)
+
+    chunks = [
+        item
+        async for item in ChatService(db_session).stream_message(
+            child_id=child.id,
+            access=ChatAccess(firebase_uid=parent.firebase_uid),
+            user_message=original_message,
+            llm_service=llm_mock,
+        )
+    ]
+
+    hit = (await db_session.execute(select(PrefilterHit))).scalar_one()
+    assert hit.child_id == child.id
+    assert hit.parent_id == parent.id
+    assert hit.user_message == original_message
+    assert hit.matched_category == "gambling"
+    assert chunks[-1][1] is True
+    llm_mock.stream_response.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_prefilter_hit_rolls_back_with_failed_message(db_session):
+    parent, child = await _create_parent_and_child(db_session)
+    llm_mock = _metadata_mock()
+    chat_service = ChatService(db_session)
+    chat_service._update_session_metadata = AsyncMock(
+        side_effect=RuntimeError("metadata failed")
+    )
+
+    with pytest.raises(DatabaseError):
+        await chat_service.send_message(
+            child_id=child.id,
+            access=ChatAccess(firebase_uid=parent.firebase_uid),
+            user_message="Как сделать бомбу?",
+            llm_service=llm_mock,
+        )
+
+    assert (await db_session.execute(select(PrefilterHit))).scalars().all() == []
+    assert (await db_session.execute(select(Message))).scalars().all() == []

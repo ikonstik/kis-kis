@@ -3,6 +3,8 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:markdown/markdown.dart' as md;
 
+import '../theme/app_colors.dart';
+
 /// Renders assistant text as Markdown, with inline `$...$` and display
 /// `$$...$$` LaTeX expressions.
 class AssistantMessageContent extends StatelessWidget {
@@ -23,7 +25,7 @@ class AssistantMessageContent extends StatelessWidget {
         height: 18,
         child: Align(
           alignment: Alignment.centerLeft,
-          child: Text('...', style: TextStyle(color: Color(0xFF2D2A4A))),
+          child: Text('...', style: TextStyle(color: AppColors.cocoa)),
         ),
       );
     }
@@ -38,42 +40,40 @@ class AssistantMessageContent extends StatelessWidget {
         'math-display': _MathBuilder(displayMode: true),
       },
       styleSheet: MarkdownStyleSheet(
-        p: const TextStyle(color: Color(0xFF2D2A4A), fontSize: 15, height: 1.4),
+        p: const TextStyle(color: AppColors.cocoa, fontSize: 15, height: 1.4),
         h1: const TextStyle(
-          color: Color(0xFF2D2A4A),
+          color: AppColors.cocoa,
           fontSize: 20,
           fontWeight: FontWeight.bold,
         ),
         h2: const TextStyle(
-          color: Color(0xFF2D2A4A),
+          color: AppColors.cocoa,
           fontSize: 18,
           fontWeight: FontWeight.bold,
         ),
         h3: const TextStyle(
-          color: Color(0xFF2D2A4A),
+          color: AppColors.cocoa,
           fontSize: 16,
           fontWeight: FontWeight.w600,
         ),
-        listBullet: const TextStyle(color: Color(0xFF2D2A4A), fontSize: 15),
-        code: TextStyle(
-          color: const Color(0xFF2D2A4A),
+        listBullet: const TextStyle(color: AppColors.cocoa, fontSize: 15),
+        code: const TextStyle(
+          color: AppColors.cocoa,
           fontSize: 14,
-          backgroundColor: Colors.grey.shade200,
+          backgroundColor: AppColors.sand,
           fontFamily: 'monospace',
         ),
         codeblockDecoration: BoxDecoration(
-          color: Colors.grey.shade100,
-          borderRadius: BorderRadius.circular(8),
+          color: AppColors.sand,
+          borderRadius: BorderRadius.circular(10),
         ),
         blockquote: const TextStyle(
-          color: Color(0xFF5C5878),
+          color: AppColors.cocoaMuted,
           fontSize: 15,
           fontStyle: FontStyle.italic,
         ),
-        blockquoteDecoration: BoxDecoration(
-          border: Border(
-            left: BorderSide(color: Colors.grey.shade400, width: 3),
-          ),
+        blockquoteDecoration: const BoxDecoration(
+          border: Border(left: BorderSide(color: AppColors.clay, width: 3)),
         ),
         a: TextStyle(
           color: Theme.of(context).colorScheme.primary,
@@ -123,7 +123,7 @@ class _MathBuilder extends MarkdownElementBuilder {
       expression,
       mathStyle: displayMode ? MathStyle.display : MathStyle.text,
       textStyle: (parentStyle ?? preferredStyle)?.copyWith(
-        color: const Color(0xFF2D2A4A),
+        color: AppColors.cocoa,
       ),
       onErrorFallback: (error) => Text(
         displayMode ? '\$\$$expression\$\$' : '\$$expression\$',

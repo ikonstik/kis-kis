@@ -21,7 +21,7 @@ class CatAvatar extends ConsumerStatefulWidget {
     this.onReady,
   });
 
-  static const riveEnabled = bool.fromEnvironment('ENABLE_RIVE_AVATAR');
+  static const riveEnabled = true;
 
   static Future<void> preload() async {
     if (!riveEnabled) return;

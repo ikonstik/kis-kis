@@ -21,9 +21,6 @@ class Settings(BaseSettings):
         default=False, alias="GIGACHAT_VERIFY_SSL_CERTS"
     )
     gigachat_model: str = Field(default="GigaChat", alias="GIGACHAT_MODEL")
-    
-    fallback_cache_ttl: int = Field(alias="FALLBACK_CACHE_TTL")
-    fallback_cache_max_size: int = Field(alias="FALLBACK_CACHE_MAX_SIZE")
 
     # Child session tokens (JWT issued by backend for child app)
     child_token_secret: str = Field(alias="CHILD_TOKEN_SECRET")

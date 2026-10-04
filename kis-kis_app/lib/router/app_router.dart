@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'page_transitions.dart';
+
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/register_screen.dart';
 import '../screens/child/child_chat_screen.dart';
@@ -12,6 +14,7 @@ import '../screens/parent/assignment_history_screen.dart';
 import '../screens/parent/child_detail_screen.dart';
 import '../screens/parent/child_history_screen.dart';
 import '../screens/parent/parent_home_screen.dart';
+import '../screens/parent/safety_journal_screen.dart';
 import '../screens/welcome_screen.dart';
 import '../services/auth_service.dart';
 import '../services/child_session_service.dart';
@@ -69,44 +72,71 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      GoRoute(path: '/', builder: (context, state) => const WelcomeScreen()),
-      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: '/',
+        pageBuilder: (context, state) =>
+            fadeSlidePage(state: state, child: const WelcomeScreen()),
+      ),
+      GoRoute(
+        path: '/login',
+        pageBuilder: (context, state) =>
+            fadeSlidePage(state: state, child: const LoginScreen()),
+      ),
       GoRoute(
         path: '/register',
-        builder: (context, state) => const RegisterScreen(),
+        pageBuilder: (context, state) =>
+            fadeSlidePage(state: state, child: const RegisterScreen()),
       ),
       GoRoute(
         path: '/parent',
-        builder: (context, state) => const ParentHomeScreen(),
+        pageBuilder: (context, state) =>
+            fadeSlidePage(state: state, child: const ParentHomeScreen()),
       ),
       GoRoute(
         path: '/parent/children/add',
-        builder: (context, state) => const AddChildScreen(),
+        pageBuilder: (context, state) =>
+            fadeSlidePage(state: state, child: const AddChildScreen()),
       ),
       GoRoute(
         path: '/parent/children/:childId',
-        builder: (context, state) =>
-            ChildDetailScreen(childId: state.pathParameters['childId']!),
+        pageBuilder: (context, state) => fadeSlidePage(
+          state: state,
+          child: ChildDetailScreen(childId: state.pathParameters['childId']!),
+        ),
       ),
       GoRoute(
         path: '/parent/children/:childId/history',
-        builder: (context, state) =>
-            ChildHistoryScreen(childId: state.pathParameters['childId']!),
+        pageBuilder: (context, state) => fadeSlidePage(
+          state: state,
+          child: ChildHistoryScreen(childId: state.pathParameters['childId']!),
+        ),
+      ),
+      GoRoute(
+        path: '/parent/children/:childId/safety-events',
+        pageBuilder: (context, state) => fadeSlidePage(
+          state: state,
+          child: SafetyJournalScreen(childId: state.pathParameters['childId']!),
+        ),
       ),
       GoRoute(
         path: '/parent/children/:childId/assignments/:assignmentId',
-        builder: (context, state) => AssignmentHistoryScreen(
-          childId: state.pathParameters['childId']!,
-          assignmentId: state.pathParameters['assignmentId']!,
+        pageBuilder: (context, state) => fadeSlidePage(
+          state: state,
+          child: AssignmentHistoryScreen(
+            childId: state.pathParameters['childId']!,
+            assignmentId: state.pathParameters['assignmentId']!,
+          ),
         ),
       ),
       GoRoute(
         path: '/child/login',
-        builder: (context, state) => const ChildLoginScreen(),
+        pageBuilder: (context, state) =>
+            fadeSlidePage(state: state, child: const ChildLoginScreen()),
       ),
       GoRoute(
         path: '/child/chat',
-        builder: (context, state) => const ChildChatScreen(),
+        pageBuilder: (context, state) =>
+            fadeSlidePage(state: state, child: const ChildChatScreen()),
       ),
     ],
   );

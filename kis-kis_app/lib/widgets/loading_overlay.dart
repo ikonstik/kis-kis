@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_colors.dart';
+
 class LoadingOverlay extends StatelessWidget {
   const LoadingOverlay({super.key, this.message});
 
@@ -8,7 +10,7 @@ class LoadingOverlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: Colors.black26,
+      color: AppColors.cocoa.withValues(alpha: 0.18),
       alignment: Alignment.center,
       child: Card(
         child: Padding(

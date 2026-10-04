@@ -203,9 +203,21 @@ class _TaskCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, icon, color) = switch (task.status) {
-      'correct' => ('Верно', Icons.check_circle, Colors.green),
-      'skipped' => ('Пропущено', Icons.skip_next, Colors.orange),
-      _ => ('В работе', Icons.pending, Theme.of(context).colorScheme.primary),
+      'correct' => (
+        'Верно',
+        Icons.check_circle_rounded,
+        const Color(0xFF5B8A4A),
+      ),
+      'skipped' => (
+        'Пропущено',
+        Icons.skip_next_rounded,
+        const Color(0xFFD4784A),
+      ),
+      _ => (
+        'В работе',
+        Icons.pending_rounded,
+        Theme.of(context).colorScheme.primary,
+      ),
     };
     return Card(
       child: ExpansionTile(

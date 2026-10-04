@@ -4,8 +4,10 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.repositories.user_repo import UserRepository
 from app.repositories.child_repo import ChildRepository
+from app.repositories.prefilter_hit_repo import PrefilterHitRepository
 from app.schemas.child import ChildCreate, ChildUpdate, ChildResponse
 from app.schemas.child_token import ChildTokenResponse
+from app.schemas.safety import SafetyEventListResponse, SafetyEventResponse
 from app.core.exceptions import (
     UserNotFoundError,
     ChildNotFoundError,
@@ -23,6 +25,7 @@ class ParentService(TransactionMixin):
         self.db = db
         self.user_repo = UserRepository(db)
         self.child_repo = ChildRepository(db)
+        self.prefilter_hit_repo = PrefilterHitRepository(db)
 
     async def _get_parent_by_firebase_uid(self, firebase_uid: str):
         user = await self.user_repo.get_by_firebase_uid(firebase_uid)
@@ -122,8 +125,9 @@ class ParentService(TransactionMixin):
                     "name": child_data.name,
                     "grade": child_data.grade,
                     "avatar_type": child_data.avatar_type,
-                    "content_filter_mode": child_data.content_filter_mode,
-                    "custom_content_rule": child_data.custom_content_rule,
+                    "teaching_profile": child_data.teaching_profile,
+                    "safety_level": child_data.safety_level,
+                    "custom_instructions": child_data.custom_instructions,
                 }
             )
             child = await self._commit_and_refresh(child)
@@ -257,3 +261,40 @@ class ParentService(TransactionMixin):
                 exc_info=True,
             )
             raise DatabaseError(f"Failed to delete child: {e}") from e
+
+    async def list_safety_events(
+        self,
+        firebase_uid: str,
+        child_id: UUID,
+        limit: int,
+        offset: int,
+    ) -> SafetyEventListResponse:
+        try:
+            parent = await self._get_parent_by_firebase_uid(firebase_uid)
+            await self._get_child_with_owner_check(child_id, parent.id)
+            events, total = await self.prefilter_hit_repo.list_by_child_paginated(
+                child_id,
+                parent.id,
+                limit,
+                offset,
+            )
+            await self._commit()
+            return SafetyEventListResponse(
+                events=[SafetyEventResponse.model_validate(item) for item in events],
+                total=total,
+                limit=limit,
+                offset=offset,
+                has_more=offset + len(events) < total,
+            )
+        except (UserNotFoundError, ChildNotFoundError):
+            await self._rollback()
+            raise
+        except Exception as e:
+            await self._rollback()
+            logger.error(
+                "Failed to list safety events",
+                error=str(e),
+                child_id=str(child_id),
+                exc_info=True,
+            )
+            raise DatabaseError(f"Failed to list safety events: {e}") from e

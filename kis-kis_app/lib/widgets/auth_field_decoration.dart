@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
-const _borderRadius = BorderRadius.all(Radius.circular(20));
+import '../theme/app_colors.dart';
 
-const _borderWidth = 1.5;
+const _borderRadius = BorderRadius.all(Radius.circular(20));
+const _borderWidth = 1.4;
 
 OutlineInputBorder _authBorder(Color color) {
   return OutlineInputBorder(
@@ -16,21 +17,16 @@ InputDecoration authFieldDecoration({
   required IconData prefixIcon,
   required VoidCallback onClear,
 }) {
-  final enabledBorder = _authBorder(Colors.grey.withValues(alpha: 0.5));
-  final focusBorder = _authBorder(Colors.blue.withValues(alpha: 0.8));
-  final errorBorder = _authBorder(Colors.red.withValues(alpha: 0.8));
-  final focusedErrorBorder = _authBorder(Colors.grey.withValues(alpha: 0.5));
-
   return InputDecoration(
     labelText: labelText,
-    prefixIcon: Icon(prefixIcon, color: Colors.grey),
+    prefixIcon: Icon(prefixIcon, color: AppColors.cocoaMuted),
     suffixIcon: IconButton(
       onPressed: onClear,
-      icon: const Icon(Icons.delete_outline, color: Colors.red),
+      icon: const Icon(Icons.close_rounded, color: AppColors.cocoaMuted),
     ),
-    enabledBorder: enabledBorder,
-    focusedBorder: focusBorder,
-    errorBorder: errorBorder,
-    focusedErrorBorder: focusedErrorBorder,
+    enabledBorder: _authBorder(AppColors.outline),
+    focusedBorder: _authBorder(AppColors.clay),
+    errorBorder: _authBorder(const Color(0xFFB42318)),
+    focusedErrorBorder: _authBorder(const Color(0xFFB42318)),
   );
 }

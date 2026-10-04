@@ -1,71 +1,108 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../models/chat_message.dart';
+import '../theme/app_colors.dart';
+import '../utils/message_timestamp.dart';
 import 'assistant_message_content.dart';
 
-class ChatBubble extends StatelessWidget {
-  const ChatBubble({super.key, required this.message});
+class ChatBubble extends StatefulWidget {
+  ChatBubble({required this.message}) : super(key: ValueKey(message.id));
 
   final ChatMessage message;
 
   @override
+  State<ChatBubble> createState() => _ChatBubbleState();
+}
+
+class _ChatBubbleState extends State<ChatBubble>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _appear;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+    );
+    _appear = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
+    _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final message = widget.message;
     final isUser = message.role == MessageRole.user;
-    final time = DateFormat('HH:mm').format(message.createdAt.toLocal());
+    final timestamp = formatMessageTimestamp(message.createdAt);
     final colors = Theme.of(context).colorScheme;
 
-    return Align(
-      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * 0.78,
-        ),
-        child: Column(
-          crossAxisAlignment: isUser
-              ? CrossAxisAlignment.end
-              : CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: isUser
-                    ? colors.primary
-                    : Colors.white.withValues(alpha: 0.88),
-                borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(18),
-                  topRight: const Radius.circular(18),
-                  bottomLeft: Radius.circular(isUser ? 18 : 4),
-                  bottomRight: Radius.circular(isUser ? 4 : 18),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.05),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
+    return FadeTransition(
+      opacity: _appear,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: Offset(isUser ? 0.06 : -0.06, 0.04),
+          end: Offset.zero,
+        ).animate(_appear),
+        child: Align(
+          alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+            ),
+            child: Column(
+              crossAxisAlignment: isUser
+                  ? CrossAxisAlignment.end
+                  : CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
                   ),
-                ],
-              ),
-              child: isUser
-                  ? Text(
-                      message.content,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        height: 1.4,
-                      ),
-                    )
-                  : AssistantMessageContent(
-                      content: message.content,
-                      isStreaming: message.isStreaming,
+                  decoration: BoxDecoration(
+                    color: isUser ? colors.primary : AppColors.ivory,
+                    borderRadius: BorderRadius.only(
+                      topLeft: const Radius.circular(20),
+                      topRight: const Radius.circular(20),
+                      bottomLeft: Radius.circular(isUser ? 20 : 6),
+                      bottomRight: Radius.circular(isUser ? 6 : 20),
                     ),
+                    border: isUser
+                        ? null
+                        : Border.all(color: AppColors.outline),
+                  ),
+                  child: isUser
+                      ? Text(
+                          message.content,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            height: 1.4,
+                          ),
+                        )
+                      : AssistantMessageContent(
+                          content: message.content,
+                          isStreaming: message.isStreaming,
+                        ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  message.isStreaming ? 'печатает...' : timestamp,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.cocoaMuted,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              message.isStreaming ? 'печатает...' : time,
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-            ),
-          ],
+          ),
         ),
       ),
     );

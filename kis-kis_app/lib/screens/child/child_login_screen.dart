@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../services/child_session_service.dart';
+import '../../theme/app_colors.dart';
+import '../../widgets/appear.dart';
 import '../../widgets/cat_avatar.dart';
 
 class ChildLoginScreen extends ConsumerStatefulWidget {
@@ -71,9 +73,14 @@ class _ChildLoginScreenState extends ConsumerState<ChildLoginScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'Попроси родителя выдать токен в его приложении и вставь его сюда.',
-                    style: TextStyle(color: Colors.grey.shade700),
+                  const Appear(
+                    child: Text(
+                      'Попроси родителя выдать токен в его приложении и вставь его сюда.',
+                      style: TextStyle(
+                        color: AppColors.cocoaMuted,
+                        height: 1.4,
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 16),
                   TextField(

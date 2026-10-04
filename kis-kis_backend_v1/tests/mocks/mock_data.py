@@ -26,8 +26,9 @@ def mock_child_entity(child_id: UUID = CHILD_ID, parent_id: UUID = USER_ID):
     child.name = "Анна"
     child.grade = 5
     child.avatar_type = "fox"
-    child.content_filter_mode = "school"
-    child.custom_content_rule = None
+    child.teaching_profile = "mentor"
+    child.safety_level = "standard"
+    child.custom_instructions = None
     child.token_version = 0
     child.stars_earned = 0
     child.created_at = datetime(2024, 1, 1, 12, 0, 0)

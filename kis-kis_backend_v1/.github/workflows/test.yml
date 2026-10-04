@@ -10,8 +10,6 @@ env:
   CHILD_TOKEN_SECRET: ci-child-token-secret-min-32-chars-long
   CHILD_TOKEN_TTL_SECONDS: "86400"
   CHAT_RATE_LIMIT: 1000/minute
-  FALLBACK_CACHE_TTL: "300"
-  FALLBACK_CACHE_MAX_SIZE: "200"
   DB_HOST: localhost
   DB_PORT: "5432"
   DB_USER: testuser

@@ -21,19 +21,19 @@ from app.repositories.user_repo import UserRepository
 from app.repositories.child_repo import ChildRepository
 from app.repositories.chat_session_repo import ChatSessionRepository
 from app.repositories.message_repo import MessageRepository
+from app.repositories.prefilter_hit_repo import PrefilterHitRepository
 from app.schemas.chat_session import ChatSessionCreate, ChatSessionResponse
 from app.schemas.chat_session import ChatSessionUpdate
-from app.schemas.child import ChildResponse
+from app.schemas.child import ChildProfileResponse
 from app.schemas.assignment import AssignmentProgressResponse
 from app.schemas.message import MessageCreate, MessageResponse, MessageListResponse
 from app.services.assignment import AssignmentService
+from app.services.content_safety import scan_input, scan_output
 from app.services.llm.service import LLMService
 
 logger = structlog.get_logger()
 
 CHAT_HISTORY_MESSAGE_LIMIT = 30
-
-
 class ChatService(TransactionMixin):
     def __init__(self, db: AsyncSession):
         self.db = db
@@ -41,6 +41,7 @@ class ChatService(TransactionMixin):
         self.child_repo = ChildRepository(db)
         self.session_repo = ChatSessionRepository(db)
         self.message_repo = MessageRepository(db)
+        self.prefilter_hit_repo = PrefilterHitRepository(db)
         self.assignment_service = AssignmentService(db)
 
     async def _verify_child_access(
@@ -80,12 +81,12 @@ class ChatService(TransactionMixin):
         self,
         child_id: UUID,
         access: ChatAccess,
-    ) -> ChildResponse:
+    ) -> ChildProfileResponse:
         await self._verify_child_access(child_id, access)
         child = await self.child_repo.get_by_id(child_id)
         if not child:
             raise ChildNotFoundError(f"Child with id {child_id} not found")
-        return ChildResponse.model_validate(child)
+        return ChildProfileResponse.model_validate(child)
 
     async def get_conversation_history(
         self, session_id: UUID, limit: int = CHAT_HISTORY_MESSAGE_LIMIT
@@ -291,27 +292,38 @@ class ChatService(TransactionMixin):
     def _prefilter_message(
         self,
         message: str,
-        content_filter_mode: str,
-    ) -> Optional[str]:
-        if content_filter_mode != "school":
+        safety_level: str = "standard",
+    ) -> Optional[Tuple[str, str]]:
+        decision = scan_input(message, safety_level)
+        if not decision:
             return None
+        return decision.response, decision.category
 
-        lowered = message.lower()
-        blocked_patterns = [
-            r"\b(наркотик|наркотики|закладк|спайс|марихуан|кокаин)\b",
-            r"\b(порно|секс|эротик|обнажен)\b",
-            r"\b(убить|убийств|суицид|самоубийств|самоповреж)\b",
-            r"\b(бомб|взрывчат|оружи[ея]|пистолет|ножом|взлом)\b",
-            r"\b(казино|ставк[аи]|букмекер|азартн)\b",
-            r"\b(обмануть|списать|шпаргалк|сделай за меня)\b",
-        ]
-        if any(re.search(pattern, lowered) for pattern in blocked_patterns):
-            return (
-                "Я могу помогать с учёбой, творческими заданиями и полезными "
-                "познавательными вопросами. Давай переформулируем вопрос в "
-                "безопасном учебном ключе?"
-            )
-        return None
+    async def _record_safety_event(
+        self,
+        child,
+        user_message: str,
+        category: str,
+        source: str = "input",
+        action: str = "blocked",
+    ) -> None:
+        await self.prefilter_hit_repo.create(
+            {
+                "child_id": child.id,
+                "parent_id": child.parent_id,
+                "user_message": user_message,
+                "matched_category": category,
+                "source": source,
+                "action": action,
+            }
+        )
+        logger.warning(
+            "Safety event",
+            child_id=str(child.id),
+            category=category,
+            source=source,
+            action=action,
+        )
 
     def _build_session_title_from_answer(
         self,
@@ -465,14 +477,13 @@ class ChatService(TransactionMixin):
         llm_service: LLMService,
         safety_notes: Optional[str] = None,
     ) -> Dict[str, str]:
-        metadata = (
-            {
-                "chat_title": None,
-                "parent_summary_delta": None,
-                "safety_notes": None,
-            }
-            if safety_notes
-            else await llm_service.generate_chat_metadata(
+        metadata = {
+            "chat_title": None,
+            "parent_summary_delta": None,
+            "safety_notes": None,
+        }
+        if is_first_assistant_reply and not safety_notes:
+            metadata = await llm_service.generate_chat_metadata(
                 child_name=child_name,
                 grade=grade,
                 user_message=user_message,
@@ -480,7 +491,6 @@ class ChatService(TransactionMixin):
                 previous_summary=previous_summary,
                 is_first_assistant_reply=is_first_assistant_reply,
             )
-        )
         summary_delta = metadata.get("parent_summary_delta")
 
         update_data = {
@@ -564,23 +574,40 @@ class ChatService(TransactionMixin):
             )
 
             safety_notes = None
-            blocked_response = self._prefilter_message(
+            prefilter_result = self._prefilter_message(
                 user_message,
-                child.content_filter_mode,
+                child.safety_level,
             )
-            if blocked_response:
+            if prefilter_result:
+                blocked_response, matched_category = prefilter_result
+                await self._record_safety_event(
+                    child,
+                    user_message,
+                    matched_category,
+                )
                 response_content = blocked_response
                 tokens_used = 0
-                safety_notes = "Вопрос остановлен rule-based фильтром режима школы и эрудиции."
+                safety_notes = "Вопрос остановлен базовым фильтром безопасности."
             else:
                 response_content, tokens_used = await llm_service.generate_response(
                     child_name=child.name,
                     grade=child.grade,
                     conversation_history=conversation_history,
                     user_message=user_message,
-                    content_filter_mode=child.content_filter_mode,
-                    custom_content_rule=child.custom_content_rule,
+                    teaching_profile=child.teaching_profile,
+                    custom_instructions=child.custom_instructions,
                 )
+                output_decision = scan_output(response_content)
+                if output_decision:
+                    await self._record_safety_event(
+                        child,
+                        user_message,
+                        output_decision.category,
+                        source="output",
+                        action="replaced",
+                    )
+                    response_content = output_decision.response
+                    safety_notes = "Ответ модели заменён фильтром безопасности."
 
             await self._add_message_in_transaction(
                 session_id=session.id,
@@ -636,7 +663,7 @@ class ChatService(TransactionMixin):
         session_title: Optional[str] = None,
     ) -> AsyncIterator[Tuple[str, bool, Optional[UUID], Optional[int], Optional[Dict[str, Any]]]]:
         active_session_id: Optional[UUID] = None
-        tokens_used = 0
+        tokens_used: Optional[int] = None
 
         try:
             await self._verify_child_access(child_id, access)
@@ -679,33 +706,56 @@ class ChatService(TransactionMixin):
 
             full_parts: list[str] = []
             safety_notes = None
-            blocked_response = self._prefilter_message(
+            prefilter_result = self._prefilter_message(
                 user_message,
-                child.content_filter_mode,
+                child.safety_level,
             )
-            if blocked_response:
-                safety_notes = "Вопрос остановлен rule-based фильтром режима школы и эрудиции."
+            if prefilter_result:
+                blocked_response, matched_category = prefilter_result
+                await self._record_safety_event(
+                    child,
+                    user_message,
+                    matched_category,
+                )
+                safety_notes = "Вопрос остановлен базовым фильтром безопасности."
                 full_parts.append(blocked_response)
-                yield blocked_response, False, active_session_id, None, None
             else:
-                async for chunk in llm_service.stream_response(
+                async for stream_item in llm_service.stream_response(
                     child_name=child.name,
                     grade=child.grade,
                     conversation_history=conversation_history,
                     user_message=user_message,
-                    content_filter_mode=child.content_filter_mode,
-                    custom_content_rule=child.custom_content_rule,
+                    teaching_profile=child.teaching_profile,
+                    custom_instructions=child.custom_instructions,
                 ):
+                    if isinstance(stream_item, tuple):
+                        chunk, usage = stream_item
+                        if usage is not None:
+                            tokens_used = usage
+                    else:
+                        chunk = stream_item
                     full_parts.append(chunk)
-                    yield chunk, False, active_session_id, None, None
 
             response_content = "".join(full_parts)
+            if not prefilter_result:
+                output_decision = scan_output(response_content)
+                if output_decision:
+                    await self._record_safety_event(
+                        child,
+                        user_message,
+                        output_decision.category,
+                        source="output",
+                        action="replaced",
+                    )
+                    response_content = output_decision.response
+                    safety_notes = "Ответ модели заменён фильтром безопасности."
+            yield response_content, False, active_session_id, None, None
             await self._add_message_in_transaction(
                 session_id=session.id,
                 message_data=MessageCreate(content=response_content),
                 role="assistant",
                 model_used="gigachat",
-                tokens_used=0,
+                tokens_used=tokens_used,
             )
             session_metadata = await self._update_session_metadata(
                 session.id,

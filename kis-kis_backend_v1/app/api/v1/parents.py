@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from uuid import UUID
 from app.api.dependencies import (
     get_assignment_service,
@@ -24,6 +24,7 @@ from app.schemas.assignment import (
 )
 from app.services.assignment import AssignmentService
 from app.services.llm.service import LLMService, get_llm_service
+from app.schemas.safety import SafetyEventListResponse
 
 router = APIRouter(prefix="/parents", tags=["Parents"])
 
@@ -221,4 +222,33 @@ async def list_assignments(
     except DatabaseError as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)
+        )
+
+
+@router.get(
+    "/children/{child_id}/safety-events",
+    response_model=SafetyEventListResponse,
+)
+@limiter.limit(settings.parent_rate_limit, key_func=get_firebase_user_key)
+async def list_safety_events(
+    request: Request,
+    child_id: UUID,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    firebase_uid: str = Depends(get_current_user_uid),
+    parent_service: ParentService = Depends(get_parent_service),
+) -> SafetyEventListResponse:
+    try:
+        return await parent_service.list_safety_events(
+            firebase_uid,
+            child_id,
+            limit,
+            offset,
+        )
+    except (ChildNotFoundError, UserNotFoundError) as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    except DatabaseError as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e),
         )

@@ -35,8 +35,9 @@ class ChildrenNotifier extends AsyncNotifier<List<Child>> {
     required String name,
     int? grade,
     String avatarType = 'cat',
-    String contentFilterMode = 'school',
-    String? customContentRule,
+    String teachingProfile = 'mentor',
+    String safetyLevel = 'standard',
+    String? customInstructions,
   }) async {
     final child = await ref
         .read(parentServiceProvider)
@@ -44,24 +45,27 @@ class ChildrenNotifier extends AsyncNotifier<List<Child>> {
           name: name,
           grade: grade,
           avatarType: avatarType,
-          contentFilterMode: contentFilterMode,
-          customContentRule: customContentRule,
+          teachingProfile: teachingProfile,
+          safetyLevel: safetyLevel,
+          customInstructions: customInstructions,
         );
     await refresh();
     return child;
   }
 
-  Future<Child> updateChildContentFilter({
+  Future<Child> updateChildSettings({
     required String childId,
-    required String contentFilterMode,
-    String? customContentRule,
+    required String teachingProfile,
+    required String safetyLevel,
+    String? customInstructions,
   }) async {
     final child = await ref
         .read(parentServiceProvider)
-        .updateChild(
+        .updateChildSettings(
           childId,
-          contentFilterMode: contentFilterMode,
-          customContentRule: customContentRule,
+          teachingProfile: teachingProfile,
+          safetyLevel: safetyLevel,
+          customInstructions: customInstructions,
         );
     await refresh();
     return child;

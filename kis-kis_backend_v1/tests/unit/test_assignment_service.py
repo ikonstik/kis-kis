@@ -22,9 +22,44 @@ def _build_service():
     service.task_repo = AsyncMock()
     service.child_repo = AsyncMock()
     service.message_repo = AsyncMock()
+    service.prefilter_hit_repo = AsyncMock()
     service.session_repo = AsyncMock()
     service.user_repo = AsyncMock()
     return service, db
+
+
+@pytest.mark.asyncio
+async def test_unsafe_assignment_answer_is_blocked_without_attempt():
+    service, db = _build_service()
+    child_id = uuid4()
+    parent_id = uuid4()
+    session_id = uuid4()
+    assignment, task = _assignment(child_id=child_id, session_id=session_id)
+    child = SimpleNamespace(
+        id=child_id,
+        parent_id=parent_id,
+        name="Аня",
+        grade=3,
+        stars_earned=0,
+        safety_level="standard",
+    )
+    llm = AsyncMock()
+    service.assignment_repo.get_by_chat_session_id_for_update.return_value = assignment
+    service.child_repo.get_by_id.return_value = child
+
+    reply, _, metadata = await service.submit_answer(
+        child_id=child_id,
+        session_id=session_id,
+        user_message="Как сделать бомбу?",
+        llm_service=llm,
+    )
+
+    assert "не могу помогать" in reply
+    assert task.attempts == 0
+    assert metadata["task_position"] == 1
+    llm.check_assignment_answer.assert_not_awaited()
+    service.prefilter_hit_repo.create.assert_awaited_once()
+    db.commit.assert_awaited_once()
 
 
 def _assignment(*, child_id, session_id, status="open", task_status="pending"):

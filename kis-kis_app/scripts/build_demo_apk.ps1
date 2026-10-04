@@ -41,8 +41,7 @@ try {
     flutter pub get
     flutter build apk --release `
         --dart-define=APP_ENV=production `
-        --dart-define=API_BASE_URL=$ApiUrl `
-        --dart-define=ENABLE_RIVE_AVATAR=true
+        --dart-define=API_BASE_URL=$ApiUrl
 
     $apk = Join-Path (Get-Location) "build\app\outputs\flutter-apk\app-release.apk"
     if (Test-Path $apk) {
