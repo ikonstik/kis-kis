@@ -21,7 +21,7 @@ class PrefilterHit(Base):
     user_message: Mapped[str] = mapped_column(Text, nullable=False)
     matched_category: Mapped[str] = mapped_column(String(50), nullable=False)
     source: Mapped[str] = mapped_column(String(20), nullable=False, default="input")
-    action: Mapped[str] = mapped_column(String(30), nullable=False, default="blocked")
+    action: Mapped[str] = mapped_column(String(30), nullable=False, default="logged")
     created_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, default=utc_now, index=True
     )

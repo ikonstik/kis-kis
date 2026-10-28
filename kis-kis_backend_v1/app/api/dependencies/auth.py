@@ -12,49 +12,51 @@ from app.services.child_token import (
     get_child_token_service,
     is_child_token,
 )
-from app.services.firebase import verify_firebase_token
+from app.services.parent_token import (
+    ParentTokenError,
+    get_parent_token_service,
+    is_parent_token,
+)
 
 security = HTTPBearer(auto_error=False)
 
 
-async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
-) -> dict:
+def _bearer_token(
+    credentials: HTTPAuthorizationCredentials | None,
+) -> str:
     if credentials is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Bearer authentication required",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    return credentials.credentials
 
-    token = credentials.credentials
 
+async def get_current_user_id(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+) -> UUID:
+    token = _bearer_token(credentials)
     try:
-        return await verify_firebase_token(token)
-    except ValueError as e:
+        return get_parent_token_service().decode_token(token).user_id
+    except ParentTokenError as e:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(e),
             headers={"WWW-Authenticate": "Bearer"},
         ) from e
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to verify token",
-        ) from e
+
+
+async def get_current_user(
+    parent_id: UUID = Depends(get_current_user_id),
+) -> dict:
+    return {"id": str(parent_id), "uid": str(parent_id)}
 
 
 async def get_current_user_uid(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
-) -> str:
-    user_data = await get_current_user(credentials)
-    uid = user_data.get("uid")
-    if not uid:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token: missing uid",
-        )
-    return uid
+    parent_id: UUID = Depends(get_current_user_id),
+) -> UUID:
+    return parent_id
 
 
 async def get_chat_access(
@@ -62,14 +64,7 @@ async def get_chat_access(
     credentials: HTTPAuthorizationCredentials = Depends(security),
     db: AsyncSession = Depends(get_db),
 ) -> ChatAccess:
-    if credentials is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Bearer authentication required",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    token = credentials.credentials
+    token = _bearer_token(credentials)
 
     if is_child_token(token):
         try:
@@ -87,28 +82,22 @@ async def get_chat_access(
                 detail=str(e),
                 headers={"WWW-Authenticate": "Bearer"},
             ) from e
-    else:
+    elif is_parent_token(token):
         try:
-            user_data = await verify_firebase_token(token)
-        except ValueError as e:
+            claims = get_parent_token_service().decode_token(token)
+        except ParentTokenError as e:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail=str(e),
                 headers={"WWW-Authenticate": "Bearer"},
             ) from e
-        except Exception as e:
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to verify token",
-            ) from e
-
-        uid = user_data.get("uid")
-        if not uid:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid token: missing uid",
-            )
-        access = ChatAccess(firebase_uid=uid)
+        access = ChatAccess(parent_id=claims.user_id)
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     request.state.chat_access = access
     return access

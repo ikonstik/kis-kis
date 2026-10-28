@@ -3,6 +3,20 @@ import 'package:kis_kis_app/models/assignment.dart';
 import 'package:kis_kis_app/services/chat_service.dart';
 
 void main() {
+  test('parses assignment draft batch for parent composer', () {
+    final batch = AssignmentDraftBatch.fromJson({
+      'title': 'Задания: дроби',
+      'candidates': [
+        {'prompt': 'Что больше: 1/2 или 1/3?', 'answer': '1/2'},
+      ],
+    });
+    expect(batch.title, 'Задания: дроби');
+    expect(batch.candidates.single.toJson(), {
+      'prompt': 'Что больше: 1/2 или 1/3?',
+      'answer': '1/2',
+    });
+  });
+
   test('parses assignment task attempts and parent instructions', () {
     final assignment = Assignment.fromJson({
       'id': 'assignment-1',

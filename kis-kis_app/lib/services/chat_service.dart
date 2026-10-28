@@ -39,7 +39,7 @@ class ChatService {
     if (childSession != null && !childSession.isExpired) {
       return childSession.accessToken;
     }
-    return _authService.getFirebaseIdToken();
+    return _authService.getParentToken();
   }
 
   Future<List<ChatSession>> fetchSessions(

@@ -27,13 +27,20 @@ class ChildTokenError(ValueError):
     pass
 
 
-def is_child_token(token: str) -> bool:
-    """True only for our HS256 child JWT (not Firebase RS256)."""
+def unverified_token_type(token: str) -> str | None:
     try:
         header = jwt.get_unverified_header(token)
+        if header.get("alg") != CHILD_TOKEN_ALGORITHM:
+            return None
+        payload = jwt.decode(token, options={"verify_signature": False})
     except InvalidTokenError:
-        return False
-    return header.get("alg") == CHILD_TOKEN_ALGORITHM
+        return None
+    token_type = payload.get("type")
+    return token_type if isinstance(token_type, str) else None
+
+
+def is_child_token(token: str) -> bool:
+    return unverified_token_type(token) == CHILD_TOKEN_TYPE
 
 
 class ChildTokenService:

@@ -18,18 +18,22 @@ pytestmark = pytest.mark.db
 async def test_issue_child_token_and_verify_claims(db_session):
     user_repo = UserRepository(db_session)
     parent = await user_repo.create(
-        {"firebase_uid": f"parent_{uuid4()}", "email": f"p-{uuid4()}@test.local"}
+        {
+            "email": f"p-{uuid4()}@test.local",
+            "password_hash": "hashed-password",
+            "legal_rep_consent": True,
+        }
     )
     await db_session.commit()
 
     parent_service = ParentService(db_session)
     child = await parent_service.create_child(
-        parent.firebase_uid,
-        ChildCreate(name="Маша", grade=3, avatar_type="fox"),
+        parent.id,
+        ChildCreate(name="Маша", grade=3, avatar_type="fox", legal_rep_consent=True),
     )
 
     token_response = await parent_service.issue_child_token(
-        parent.firebase_uid, child.id
+        parent.id, child.id
     )
 
     claims = get_child_token_service().decode_token(token_response.access_token)
@@ -42,7 +46,10 @@ async def test_issue_child_token_and_verify_claims(db_session):
 async def test_child_token_allows_chat_access_for_scoped_child(db_session):
     user_repo = UserRepository(db_session)
     parent = await user_repo.create(
-        {"firebase_uid": f"parent_{uuid4()}", "email": f"p-{uuid4()}@test.local"}
+        {
+            "email": f"p-{uuid4()}@test.local",
+            "password_hash": "hashed-password",
+        }
     )
     await db_session.commit()
 
@@ -71,7 +78,10 @@ async def test_child_token_allows_chat_access_for_scoped_child(db_session):
 async def test_child_token_rejects_other_child_id(db_session):
     user_repo = UserRepository(db_session)
     parent = await user_repo.create(
-        {"firebase_uid": f"parent_{uuid4()}", "email": f"p-{uuid4()}@test.local"}
+        {
+            "email": f"p-{uuid4()}@test.local",
+            "password_hash": "hashed-password",
+        }
     )
     await db_session.commit()
 

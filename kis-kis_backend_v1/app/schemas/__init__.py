@@ -12,7 +12,6 @@ from app.schemas.user import (
     UserCreate,
     UserUpdate,
     UserResponse,
-    FirebaseUserData,
 )
 
 # Child
@@ -52,6 +51,9 @@ from app.schemas.chat import (
 from app.schemas.auth import (
     TokenRequest,
     TokenResponse,
+    ParentCredentials,
+    ParentRegisterRequest,
+    ParentAuthResponse,
     LoginResponse,
     AuthErrorResponse,
 )
@@ -67,7 +69,6 @@ __all__ = [
     "UserCreate",
     "UserUpdate",
     "UserResponse",
-    "FirebaseUserData",
     # Child
     "ChildCreate",
     "ChildUpdate",
@@ -92,6 +93,9 @@ __all__ = [
     # Auth
     "TokenRequest",
     "TokenResponse",
+    "ParentCredentials",
+    "ParentRegisterRequest",
+    "ParentAuthResponse",
     "LoginResponse",
     "AuthErrorResponse",
 ]

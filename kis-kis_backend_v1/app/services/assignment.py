@@ -11,8 +11,10 @@ from app.core.exceptions import (
     ChatSessionNotFoundError,
     ChildNotFoundError,
     DatabaseError,
+    ProcessingRestrictedError,
     UserNotFoundError,
 )
+from app.core.privacy import ensure_processing_allowed, journal_fragment
 from app.core.transactions import TransactionMixin
 from app.models.assignment import Assignment
 from app.repositories.assignment_repo import AssignmentRepository, AssignmentTaskRepository
@@ -79,14 +81,24 @@ class AssignmentService(TransactionMixin):
             ],
         )
 
-    async def _verify_parent_child(self, firebase_uid: str, child_id: UUID):
-        parent = await self.user_repo.get_by_firebase_uid(firebase_uid)
+    async def _verify_parent_child(self, parent_id: UUID, child_id: UUID):
+        parent = await self.user_repo.get_by_id(parent_id)
         if not parent:
-            raise UserNotFoundError(f"User with firebase_uid {firebase_uid} not found")
+            raise UserNotFoundError(f"User with id {parent_id} not found")
         child = await self.child_repo.get_by_id(child_id)
         if not child or child.parent_id != parent.id:
             raise ChildNotFoundError("Child not found for this parent")
+        ensure_processing_allowed(parent)
         return child
+
+    async def _ensure_child_processing_allowed(self, child) -> None:
+        parent_id = getattr(child, "parent_id", None)
+        if parent_id is None:
+            return
+        parent = await self.user_repo.get_by_id(parent_id)
+        if not parent:
+            raise UserNotFoundError(f"User with id {parent_id} not found")
+        ensure_processing_allowed(parent)
 
     async def _record_safety_event(
         self,
@@ -94,13 +106,16 @@ class AssignmentService(TransactionMixin):
         user_message: str,
         category: str,
         source: str = "input",
-        action: str = "blocked",
+        action: str = "logged",
     ) -> None:
+        if getattr(child, "journal_consent", False) is not True:
+            return
+        await self.prefilter_hit_repo.delete_expired()
         await self.prefilter_hit_repo.create(
             {
                 "child_id": child.id,
                 "parent_id": child.parent_id,
-                "user_message": user_message,
+                "user_message": journal_fragment(user_message),
                 "matched_category": category,
                 "source": source,
                 "action": action,
@@ -114,32 +129,57 @@ class AssignmentService(TransactionMixin):
             action=action,
         )
 
-    async def create_from_session(
+    async def _get_source_chat(self, child_id: UUID, source_session_id: UUID):
+        source = await self.session_repo.get_by_id(source_session_id)
+        if not source or source.child_id != child_id or source.kind != "chat":
+            raise ChatSessionNotFoundError("Source chat session not found")
+        return source
+
+    async def suggest_from_session(
         self,
-        firebase_uid: str,
+        parent_id: UUID,
         child_id: UUID,
         source_session_id: UUID,
         llm_service: LLMService,
-        parent_instructions: str | None = None,
+        rejected: list[dict] | None = None,
+        accepted: list[dict] | None = None,
+    ) -> dict:
+        child = await self._verify_parent_child(parent_id, child_id)
+        source = await self._get_source_chat(child_id, source_session_id)
+        history = await self.message_repo.get_page(source.id, limit=20)
+        excerpt = "\n".join(
+            f"{msg.role}: {(msg.content or '')[:400]}" for msg in history
+        )
+        title, tasks = await llm_service.generate_assignment_candidates(
+            child_name=child.name,
+            grade=child.grade,
+            chat_title=source.title,
+            parent_summary=source.parent_summary,
+            conversation_excerpt=excerpt or source.title,
+            rejected=rejected,
+            accepted=accepted,
+        )
+        return {
+            "title": title[:200],
+            "candidates": [
+                {"prompt": item["prompt"], "answer": item["answer"]} for item in tasks
+            ],
+        }
+
+    async def create_from_session(
+        self,
+        parent_id: UUID,
+        child_id: UUID,
+        source_session_id: UUID,
+        tasks: list[dict],
+        title: str | None = None,
     ) -> AssignmentResponse:
         try:
-            child = await self._verify_parent_child(firebase_uid, child_id)
-            source = await self.session_repo.get_by_id(source_session_id)
-            if not source or source.child_id != child_id or source.kind != "chat":
-                raise ChatSessionNotFoundError("Source chat session not found")
-
-            history = await self.message_repo.get_page(source.id, limit=20)
-            excerpt = "\n".join(
-                f"{msg.role}: {(msg.content or '')[:400]}" for msg in history
-            )
-            title, tasks = await llm_service.generate_assignment_tasks(
-                child_name=child.name,
-                grade=child.grade,
-                chat_title=source.title,
-                parent_summary=source.parent_summary,
-                conversation_excerpt=excerpt or source.title,
-                parent_instructions=parent_instructions,
-            )
+            if len(tasks) != 3:
+                raise DatabaseError("Нужно ровно 3 задания")
+            child = await self._verify_parent_child(parent_id, child_id)
+            source = await self._get_source_chat(child_id, source_session_id)
+            assignment_title = (title or f"Задания: {source.title}").strip()[:200]
 
             active_assignment = await self.session_repo.get_active_by_child_id(
                 child_id, kind="assignment"
@@ -152,7 +192,7 @@ class AssignmentService(TransactionMixin):
             assignment_session = await self.session_repo.create(
                 {
                     "child_id": child_id,
-                    "title": title[:200],
+                    "title": assignment_title,
                     "kind": "assignment",
                     "is_active": True,
                 }
@@ -162,22 +202,24 @@ class AssignmentService(TransactionMixin):
                     "child_id": child_id,
                     "source_session_id": source.id,
                     "chat_session_id": assignment_session.id,
-                    "title": title[:200],
-                    "parent_instructions": parent_instructions,
+                    "title": assignment_title,
+                    "parent_instructions": None,
                     "status": "open",
                     "stars_awarded": 0,
                 }
             )
             for index, task in enumerate(tasks, start=1):
+                prompt = (task.get("prompt") or "").strip()
+                answer = (task.get("answer") or "").strip()
                 await self.task_repo.create(
                     {
                         "assignment_id": assignment.id,
                         "position": index,
-                        "prompt": task["prompt"],
-                        "check_rubric": task["check_rubric"],
+                        "prompt": prompt,
+                        "check_rubric": answer,
                         "status": "pending",
                         "attempts": 0,
-                        "stars": task.get("stars") or 1,
+                        "stars": 1,
                     }
                 )
 
@@ -186,7 +228,7 @@ class AssignmentService(TransactionMixin):
                 f"Привет, {child.name}! Родитель подготовил задания по теме "
                 f"«{source.title}». За каждое верное решение ты получишь звезду.\n\n"
                 f"Задание 1 из {len(tasks)}:\n{first['prompt']}\n\n"
-                "Напиши ответ своими словами."
+                "Напиши ответ или ход решения своими словами."
             )
             await self.message_repo.create(
                 {
@@ -202,7 +244,12 @@ class AssignmentService(TransactionMixin):
             if not created:
                 raise DatabaseError("Assignment was created but could not be loaded")
             return self.to_response(created)
-        except (UserNotFoundError, ChildNotFoundError, ChatSessionNotFoundError):
+        except (
+            UserNotFoundError,
+            ChildNotFoundError,
+            ChatSessionNotFoundError,
+            ProcessingRestrictedError,
+        ):
             await self._rollback()
             raise
         except Exception as e:
@@ -211,9 +258,9 @@ class AssignmentService(TransactionMixin):
             raise DatabaseError(f"Failed to create assignment: {e}") from e
 
     async def list_for_child(
-        self, firebase_uid: str, child_id: UUID
+        self, parent_id: UUID, child_id: UUID
     ) -> AssignmentListResponse:
-        child = await self._verify_parent_child(firebase_uid, child_id)
+        child = await self._verify_parent_child(parent_id, child_id)
         assignments = await self.assignment_repo.list_by_child_id(child_id)
         return AssignmentListResponse(
             assignments=[self.to_response(item) for item in assignments],
@@ -280,7 +327,7 @@ class AssignmentService(TransactionMixin):
                 user_message=user_message,
                 llm_service=llm_service,
             )
-        except (AssignmentNotFoundError, ChildNotFoundError):
+        except (AssignmentNotFoundError, ChildNotFoundError, ProcessingRestrictedError):
             await self._rollback()
             raise
         except Exception as e:
@@ -310,6 +357,7 @@ class AssignmentService(TransactionMixin):
             child = await self.child_repo.get_by_id(child_id)
             if not child:
                 raise ChildNotFoundError(f"Child with id {child_id} not found")
+            await self._ensure_child_processing_allowed(child)
 
             tasks = sorted(assignment.tasks, key=lambda task: task.position)
             current = next(
@@ -336,9 +384,7 @@ class AssignmentService(TransactionMixin):
                     "Пропустить задание",
                     output_decision.category,
                     source="output",
-                    action="replaced",
                 )
-                explanation = output_decision.response
             current.status = "skipped"
             current.feedback = explanation
             current.answered_at = utc_now()
@@ -349,7 +395,7 @@ class AssignmentService(TransactionMixin):
                 nxt = remaining[0]
                 parts.append(
                     f"\nЗадание {nxt.position} из {len(tasks)}:\n{nxt.prompt}\n\n"
-                    "Напиши ответ своими словами."
+                    "Напиши ответ или ход решения своими словами."
                 )
             else:
                 assignment.status = "completed"
@@ -396,6 +442,7 @@ class AssignmentService(TransactionMixin):
             AssignmentNotFoundError,
             AssignmentSkipNotAllowedError,
             ChildNotFoundError,
+            ProcessingRestrictedError,
         ):
             await self._rollback()
             raise
@@ -426,45 +473,17 @@ class AssignmentService(TransactionMixin):
         child = await self.child_repo.get_by_id(child_id)
         if not child:
             raise ChildNotFoundError(f"Child with id {child_id} not found")
+        await self._ensure_child_processing_allowed(child)
         safety_decision = scan_input(
             user_message,
             getattr(child, "safety_level", "standard"),
         )
         if safety_decision:
-            await self.message_repo.create(
-                {
-                    "chat_session_id": session_id,
-                    "role": "user",
-                    "content": user_message,
-                    "model_used": "gigachat",
-                    "tokens_used": 0,
-                }
-            )
             await self._record_safety_event(
                 child,
                 user_message,
                 safety_decision.category,
             )
-            await self.message_repo.create(
-                {
-                    "chat_session_id": session_id,
-                    "role": "assistant",
-                    "content": safety_decision.response,
-                    "model_used": "gigachat",
-                    "tokens_used": 0,
-                }
-            )
-            await self.session_repo.update(session_id, {"updated_at": utc_now()})
-            await self._commit()
-            progress = self._progress_response(assignment)
-            return safety_decision.response, session_id, {
-                "stars_earned": child.stars_earned,
-                "title": assignment.title,
-                "attempts": progress.attempts,
-                "can_skip": progress.can_skip,
-                "task_position": progress.task_position,
-                "tasks_total": progress.tasks_total,
-            }
         stars_total = child.stars_earned
 
         pending = next(
@@ -530,9 +549,7 @@ class AssignmentService(TransactionMixin):
                 user_message,
                 output_decision.category,
                 source="output",
-                action="replaced",
             )
-            check["feedback"] = output_decision.response
         parts: List[str] = []
         if check["correct"]:
             pending.status = "correct"
@@ -555,7 +572,7 @@ class AssignmentService(TransactionMixin):
                 total = len(assignment.tasks)
                 parts.append(
                     f"\nЗадание {nxt.position} из {total}:\n{nxt.prompt}\n\n"
-                    "Напиши ответ своими словами."
+                    "Напиши ответ или ход решения своими словами."
                 )
             else:
                 assignment.status = "completed"

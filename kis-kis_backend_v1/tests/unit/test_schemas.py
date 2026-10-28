@@ -21,13 +21,13 @@ pytestmark = pytest.mark.unit
 class TestUserSchemas:
 
     def test_user_create_valid(self):
-        data = {"email": "test@example.com", "firebase_uid": "firebase123"}
+        data = {"email": "test@example.com", "password": "secret12"}
         schema = UserCreate(**data)
         assert schema.email == "test@example.com"
-        assert schema.firebase_uid == "firebase123"
+        assert schema.password == "secret12"
 
     def test_user_create_invalid_email(self):
-        data = {"email": "invalid", "firebase_uid": "firebase123"}
+        data = {"email": "invalid", "password": "secret12"}
         with pytest.raises(ValidationError):
             UserCreate(**data)
 
@@ -48,7 +48,12 @@ class TestUserSchemas:
 class TestChildSchemas:
 
     def test_child_create_valid(self):
-        data = {"name": "Анна", "grade": 5, "avatar_type": "fox"}
+        data = {
+            "name": "Анна",
+            "grade": 5,
+            "avatar_type": "fox",
+            "legal_rep_consent": True,
+        }
         schema = ChildCreate(**data)
         assert schema.name == "Анна"
         assert schema.grade == 5
@@ -70,6 +75,11 @@ class TestChildSchemas:
     def test_child_create_invalid_avatar(self):
         with pytest.raises(ValidationError):
             ChildCreate(name="Анна", avatar_type="dragon")
+
+    def test_child_create_does_not_require_consent_in_body(self):
+        schema = ChildCreate(name="Анна", grade=5)
+        assert schema.legal_rep_consent is None
+        assert schema.journal_consent is None
 
     def test_child_update_valid(self):
         schema = ChildUpdate(name="Анна Петрова", grade=6)

@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../models/chat_message.dart';
 import '../../models/chat_session.dart';
 import '../../models/child.dart';
 import '../../providers/app_providers.dart';
 import '../../services/chat_service.dart';
-import '../../services/parent_service.dart';
 import '../../widgets/chat_bubble.dart';
 
 class ChildHistoryScreen extends ConsumerStatefulWidget {
@@ -26,7 +26,6 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
   List<ChatMessage> _messages = [];
   bool _loadingSessions = true;
   bool _loadingMessages = false;
-  bool _creatingAssignment = false;
   String? _error;
 
   Child? _findChild(List<Child> children) {
@@ -100,136 +99,16 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
     }
   }
 
-  Future<void> _createAssignment() async {
+  void _openAssignmentComposer() {
     final session = _selectedSession;
     if (session == null) return;
-    final parentInstructions = await _showCreateAssignmentSheet(session);
-    if (parentInstructions == null || !mounted) return;
-
-    setState(() {
-      _creatingAssignment = true;
-      _error = null;
-    });
-    try {
-      await ref
-          .read(parentServiceProvider)
-          .createAssignment(
-            childId: widget.childId,
-            sourceSessionId: session.id,
-            parentInstructions: parentInstructions,
-          );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Задания отправлены ребёнку в отдельный чат'),
-        ),
-      );
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _creatingAssignment = false);
-    }
-  }
-
-  Future<String?> _showCreateAssignmentSheet(ChatSession session) async {
-    final instructionsController = TextEditingController();
-    final result = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheetContext) {
-        return FractionallySizedBox(
-          heightFactor: 0.85,
-          child: SafeArea(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                0,
-                16,
-                MediaQuery.viewInsetsOf(sheetContext).bottom + 16,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Составить задания',
-                    style: Theme.of(sheetContext).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Превью истории · ${session.title}',
-                    style: Theme.of(sheetContext).textTheme.bodyMedium
-                        ?.copyWith(
-                          color: Theme.of(
-                            sheetContext,
-                          ).colorScheme.onSurfaceVariant,
-                        ),
-                  ),
-                  const SizedBox(height: 12),
-                  Expanded(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Theme.of(
-                          sheetContext,
-                        ).colorScheme.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: Theme.of(
-                            sheetContext,
-                          ).colorScheme.outlineVariant,
-                        ),
-                      ),
-                      child: _messages.isEmpty
-                          ? const Center(child: Text('Сообщений пока нет'))
-                          : ListView.separated(
-                              padding: const EdgeInsets.all(12),
-                              itemCount: _messages.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 8),
-                              itemBuilder: (_, index) =>
-                                  ChatBubble(message: _messages[index]),
-                            ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: instructionsController,
-                    minLines: 3,
-                    maxLines: 5,
-                    keyboardType: TextInputType.multiline,
-                    decoration: const InputDecoration(
-                      labelText: 'Требования, примеры или задачи',
-                      hintText: 'Необязательно — пустое поле означает авто',
-                      alignLabelWithHint: true,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton(
-                        onPressed: () => Navigator.of(sheetContext).pop(),
-                        child: const Text('Отмена'),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.icon(
-                        onPressed: () => Navigator.of(
-                          sheetContext,
-                        ).pop(instructionsController.text),
-                        icon: const Icon(Icons.task_alt),
-                        label: const Text('Создать'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
+    context.push(
+      '/parent/children/${widget.childId}/assignments/new',
+      extra: {
+        'sessionId': session.id,
+        'sessionTitle': session.title,
       },
     );
-    instructionsController.dispose();
-    return result;
   }
 
   void _showSummarySheet() {
@@ -417,16 +296,11 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
                         SizedBox(
                           width: double.infinity,
                           child: FilledButton.icon(
-                            onPressed:
-                                _selectedSession == null || _creatingAssignment
+                            onPressed: _selectedSession == null
                                 ? null
-                                : _createAssignment,
+                                : _openAssignmentComposer,
                             icon: const Icon(Icons.task_alt),
-                            label: Text(
-                              _creatingAssignment
-                                  ? 'Составляем задания...'
-                                  : 'Составить задания для ребёнка',
-                            ),
+                            label: const Text('Выдать задание'),
                           ),
                         ),
                         const SizedBox(height: 8),

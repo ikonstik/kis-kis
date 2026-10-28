@@ -3,11 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../legal/consent_texts.dart';
 import '../../models/assignment.dart';
 import '../../models/child.dart';
 import '../../providers/app_providers.dart';
 import '../../services/child_session_service.dart';
 import '../../services/parent_service.dart';
+import '../../widgets/consent_checkbox.dart';
 
 class ChildDetailScreen extends ConsumerStatefulWidget {
   const ChildDetailScreen({super.key, required this.childId});
@@ -80,8 +82,11 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Удалить профиль?'),
-        content: const Text('Все чаты и сообщения будут удалены.'),
+        title: const Text('Отозвать согласие и удалить профиль?'),
+        content: const Text(
+          'Это отзовёт согласие законного представителя. '
+          'Профиль ребёнка, чаты, задания и журнал будут удалены.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -187,6 +192,11 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
                           }
                         },
                       ),
+                      const SizedBox(height: 8),
+                      Text(
+                        teachingProfileDescriptions[teachingProfile] ?? '',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                       const SizedBox(height: 16),
                       DropdownButtonFormField<String>(
                         initialValue: safetyLevel,
@@ -208,9 +218,9 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
                         },
                       ),
                       const SizedBox(height: 8),
-                      const Text(
-                        'Базовую безопасность отключить нельзя. Усиленный режим '
-                        'добавляет более строгие ограничения.',
+                      Text(
+                        safetyLevelDescriptions[safetyLevel] ?? '',
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                       const SizedBox(height: 16),
                       TextField(
@@ -337,7 +347,10 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
                       Text('Стиль обучения: ${child.teachingProfileLabel}'),
                       Text('Безопасность: ${child.safetyLevelLabel}'),
                       const SizedBox(height: 8),
-                      const Text('Базовую безопасность отключить нельзя.'),
+                      Text(
+                        safetyLevelDescriptions[child.safetyLevel] ?? '',
+                        style: TextStyle(color: Colors.grey.shade700),
+                      ),
                       const SizedBox(height: 8),
                       if (child.customInstructions != null &&
                           child.customInstructions!.isNotEmpty)
@@ -416,9 +429,46 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
                 label: const Text('История сообщений'),
               ),
               const SizedBox(height: 12),
+              Card(
+                child: SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  title: InkWell(
+                    onTap: () =>
+                        showConsentDialog(context, ConsentTexts.journal),
+                    child: Text(
+                      ConsentTexts.journal.title,
+                      style: const TextStyle(
+                        decoration: TextDecoration.underline,
+                      ),
+                    ),
+                  ),
+                  subtitle: Text(
+                    child.journalConsent
+                        ? 'Дано ${formatConsentDate(child.journalConsentAt)}'
+                        : 'Не дано. Можно включить отдельно для этого ребёнка.',
+                  ),
+                  value: child.journalConsent,
+                  onChanged: (granted) async {
+                    try {
+                      await ref
+                          .read(childrenProvider.notifier)
+                          .setJournalConsent(
+                            childId: child.id,
+                            granted: granted,
+                          );
+                    } catch (e) {
+                      if (mounted) setState(() => _error = e.toString());
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
               OutlinedButton.icon(
-                onPressed: () =>
-                    context.push('/parent/children/${child.id}/safety-events'),
+                onPressed: child.journalConsent
+                    ? () => context.push(
+                        '/parent/children/${child.id}/safety-events',
+                      )
+                    : null,
                 icon: const Icon(Icons.health_and_safety_outlined),
                 label: const Text('Журнал безопасности'),
               ),
@@ -481,7 +531,7 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
                 onPressed: _deleteChild,
                 icon: const Icon(Icons.delete_outline, color: Colors.red),
                 label: const Text(
-                  'Удалить профиль',
+                  'Отозвать согласие и удалить профиль',
                   style: TextStyle(color: Colors.red),
                 ),
               ),

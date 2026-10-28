@@ -98,7 +98,8 @@ class _SafetyJournalScreenState extends ConsumerState<SafetyJournalScreen> {
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text(
-            'Событий безопасности пока нет.',
+            'Событий в журнале нет. Без согласия записи не создаются, '
+            'фильтр при этом продолжает блокировать опасные вопросы.',
             textAlign: TextAlign.center,
           ),
         ),

@@ -38,6 +38,7 @@ class GigaChatService:
     ) -> tuple[str, int]:
         logger.info(
             "Sending request to GigaChat",
+            model=settings.gigachat_model,
             message_count=len(messages),
             temperature=temperature,
             max_tokens=max_tokens,
@@ -50,6 +51,7 @@ class GigaChatService:
                 gigachat_messages.append(Messages(role=role, content=msg["content"]))
 
             chat_request = Chat(
+                model=settings.gigachat_model,
                 messages=gigachat_messages,
                 temperature=temperature,
                 max_tokens=max_tokens,
@@ -80,6 +82,7 @@ class GigaChatService:
     ) -> AsyncGenerator[tuple[str, Optional[int]], None]:
         logger.info(
             "Starting streaming from GigaChat",
+            model=settings.gigachat_model,
             message_count=len(messages),
         )
 
@@ -90,6 +93,7 @@ class GigaChatService:
                 gigachat_messages.append(Messages(role=role, content=msg["content"]))
 
             chat_request = Chat(
+                model=settings.gigachat_model,
                 messages=gigachat_messages,
                 temperature=temperature,
                 max_tokens=max_tokens,

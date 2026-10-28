@@ -274,18 +274,18 @@ class TestChatAPI:
         assert response.status_code == 409
 
 
-class TestChatAPIWithParentFirebase:
-    async def test_send_message_with_parent_firebase_token(
+class TestChatAPIWithParentJWT:
+    async def test_send_message_with_parent_token(
         self,
         client: AsyncClient,
         use_real_chat_auth,
-        parent_firebase_auth_headers,
+        parent_auth_headers,
         chat_message_data,
     ):
         response = await client.post(
             "/api/v1/chat/messages",
             json=chat_message_data,
-            headers=parent_firebase_auth_headers,
+            headers=parent_auth_headers,
         )
         assert response.status_code == 200
         data = response.json()

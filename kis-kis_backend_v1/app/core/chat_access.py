@@ -5,7 +5,7 @@ from uuid import UUID
 @dataclass(frozen=True)
 class ChatAccess:
 
-    firebase_uid: str | None = None
+    parent_id: UUID | None = None
     scoped_child_id: UUID | None = None
     child_token_version: int | None = None
 

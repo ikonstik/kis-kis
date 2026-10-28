@@ -20,7 +20,7 @@ class ParentService {
   final AuthService _authService;
 
   Future<List<Child>> fetchChildren() async {
-    final token = await _authService.getFirebaseIdToken();
+    final token = await _authService.getParentToken();
     final json = await _apiClient.get('/parents/children', token: token);
     final list = json['children'] as List<dynamic>? ?? [];
     return list.map((e) => Child.fromJson(e as Map<String, dynamic>)).toList();
@@ -34,7 +34,7 @@ class ParentService {
     String safetyLevel = 'standard',
     String? customInstructions,
   }) async {
-    final token = await _authService.getFirebaseIdToken();
+    final token = await _authService.getParentToken();
     final body = <String, dynamic>{
       'name': name.trim(),
       'avatar_type': avatarType,
@@ -63,8 +63,9 @@ class ParentService {
     String? teachingProfile,
     String? safetyLevel,
     String? customInstructions,
+    bool? journalConsent,
   }) async {
-    final token = await _authService.getFirebaseIdToken();
+    final token = await _authService.getParentToken();
     final body = <String, dynamic>{};
     if (name != null) body['name'] = name.trim();
     if (grade != null) body['grade'] = grade;
@@ -79,6 +80,9 @@ class ParentService {
       body['custom_instructions'] = customInstructions.trim().isEmpty
           ? null
           : customInstructions.trim();
+    }
+    if (journalConsent != null) {
+      body['journal_consent'] = journalConsent;
     }
 
     final json = await _apiClient.patch(
@@ -95,7 +99,7 @@ class ParentService {
     required String safetyLevel,
     String? customInstructions,
   }) async {
-    final token = await _authService.getFirebaseIdToken();
+    final token = await _authService.getParentToken();
     final instructions = customInstructions?.trim();
     final json = await _apiClient.patch(
       '/parents/children/$childId',
@@ -116,7 +120,7 @@ class ParentService {
     int limit = 20,
     int offset = 0,
   }) async {
-    final token = await _authService.getFirebaseIdToken();
+    final token = await _authService.getParentToken();
     final json = await _apiClient.get(
       '/parents/children/$childId/safety-events',
       token: token,
@@ -126,39 +130,58 @@ class ParentService {
   }
 
   Future<void> deleteChild(String childId) async {
-    final token = await _authService.getFirebaseIdToken();
+    final token = await _authService.getParentToken();
     await _apiClient.delete('/parents/children/$childId', token: token);
   }
 
   Future<void> revokeChildTokens(String childId) async {
-    final token = await _authService.getFirebaseIdToken();
+    final token = await _authService.getParentToken();
     await _apiClient.post(
       '/parents/children/$childId/token/revoke',
       token: token,
     );
   }
 
+  Future<AssignmentDraftBatch> suggestAssignmentTasks({
+    required String childId,
+    required String sourceSessionId,
+    List<AssignmentDraft> rejected = const [],
+    List<AssignmentDraft> accepted = const [],
+  }) async {
+    final token = await _authService.getParentToken();
+    final json = await _apiClient.post(
+      '/parents/children/$childId/assignments/suggest',
+      token: token,
+      body: {
+        'source_session_id': sourceSessionId,
+        'rejected': rejected.map((item) => item.toJson()).toList(),
+        'accepted': accepted.map((item) => item.toJson()).toList(),
+      },
+    );
+    return AssignmentDraftBatch.fromJson(json);
+  }
+
   Future<Assignment> createAssignment({
     required String childId,
     required String sourceSessionId,
-    String? parentInstructions,
+    required List<AssignmentDraft> tasks,
+    String? title,
   }) async {
-    final token = await _authService.getFirebaseIdToken();
-    final instructions = parentInstructions?.trim();
+    final token = await _authService.getParentToken();
     final json = await _apiClient.post(
       '/parents/children/$childId/assignments',
       token: token,
       body: {
         'source_session_id': sourceSessionId,
-        if (instructions != null && instructions.isNotEmpty)
-          'parent_instructions': instructions,
+        'tasks': tasks.map((item) => item.toJson()).toList(),
+        if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
       },
     );
     return Assignment.fromJson(json);
   }
 
   Future<AssignmentList> fetchAssignments(String childId) async {
-    final token = await _authService.getFirebaseIdToken();
+    final token = await _authService.getParentToken();
     final json = await _apiClient.get(
       '/parents/children/$childId/assignments',
       token: token,

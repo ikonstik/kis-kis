@@ -14,6 +14,11 @@ from app.core.exceptions import (
     ChatSessionNotFoundError,
     AssignmentNotFoundError,
     DatabaseError,
+    ProcessingRestrictedError,
+)
+from app.core.privacy import (
+    ensure_processing_allowed,
+    journal_fragment,
 )
 from app.core.datetime_utils import utc_now
 from app.core.transactions import TransactionMixin
@@ -57,19 +62,26 @@ class ChatService(TransactionMixin):
                 raise ChildNotFoundError(f"Child with id {child_id} not found")
             if child.token_version != access.child_token_version:
                 raise ChildNotFoundError("Child session is no longer valid")
-            return
+            return child
 
-        parent = await self.user_repo.get_by_firebase_uid(access.firebase_uid)
+        if not access.parent_id:
+            raise UserNotFoundError("Parent session is missing user id")
+        parent = await self.user_repo.get_by_id(access.parent_id)
         if not parent:
-            raise UserNotFoundError(
-                f"User with firebase_uid {access.firebase_uid} not found"
-            )
+            raise UserNotFoundError(f"User with id {access.parent_id} not found")
 
         child = await self.child_repo.get_by_id(child_id)
         if not child:
             raise ChildNotFoundError(f"Child with id {child_id} not found")
         if child.parent_id != parent.id:
             raise ChildNotFoundError("Child not found for this parent")
+        return child
+
+    async def _ensure_child_processing_allowed(self, child) -> None:
+        parent = await self.user_repo.get_by_id(child.parent_id)
+        if not parent:
+            raise UserNotFoundError(f"User with id {child.parent_id} not found")
+        ensure_processing_allowed(parent)
 
     async def get_child_by_id(self, child_id: UUID):
         child = await self.child_repo.get_by_id(child_id)
@@ -293,11 +305,11 @@ class ChatService(TransactionMixin):
         self,
         message: str,
         safety_level: str = "standard",
-    ) -> Optional[Tuple[str, str]]:
+    ) -> Optional[str]:
         decision = scan_input(message, safety_level)
         if not decision:
             return None
-        return decision.response, decision.category
+        return decision.category
 
     async def _record_safety_event(
         self,
@@ -305,13 +317,16 @@ class ChatService(TransactionMixin):
         user_message: str,
         category: str,
         source: str = "input",
-        action: str = "blocked",
+        action: str = "logged",
     ) -> None:
+        if getattr(child, "journal_consent", False) is not True:
+            return
+        await self.prefilter_hit_repo.delete_expired()
         await self.prefilter_hit_repo.create(
             {
                 "child_id": child.id,
                 "parent_id": child.parent_id,
-                "user_message": user_message,
+                "user_message": journal_fragment(user_message),
                 "matched_category": category,
                 "source": source,
                 "action": action,
@@ -537,7 +552,8 @@ class ChatService(TransactionMixin):
         start_time = time.time()
 
         try:
-            await self._verify_child_access(child_id, access)
+            child = await self._verify_child_access(child_id, access)
+            await self._ensure_child_processing_allowed(child)
 
             session = await self.get_or_create_active_session(
                 child_id=child_id,
@@ -574,40 +590,32 @@ class ChatService(TransactionMixin):
             )
 
             safety_notes = None
-            prefilter_result = self._prefilter_message(
+            matched_category = self._prefilter_message(
                 user_message,
                 child.safety_level,
             )
-            if prefilter_result:
-                blocked_response, matched_category = prefilter_result
+            if matched_category:
                 await self._record_safety_event(
                     child,
                     user_message,
                     matched_category,
                 )
-                response_content = blocked_response
-                tokens_used = 0
-                safety_notes = "Вопрос остановлен базовым фильтром безопасности."
-            else:
-                response_content, tokens_used = await llm_service.generate_response(
-                    child_name=child.name,
-                    grade=child.grade,
-                    conversation_history=conversation_history,
-                    user_message=user_message,
-                    teaching_profile=child.teaching_profile,
-                    custom_instructions=child.custom_instructions,
+            response_content, tokens_used = await llm_service.generate_response(
+                child_name=child.name,
+                grade=child.grade,
+                conversation_history=conversation_history,
+                user_message=user_message,
+                teaching_profile=child.teaching_profile,
+                custom_instructions=child.custom_instructions,
+            )
+            output_decision = scan_output(response_content)
+            if output_decision:
+                await self._record_safety_event(
+                    child,
+                    user_message,
+                    output_decision.category,
+                    source="output",
                 )
-                output_decision = scan_output(response_content)
-                if output_decision:
-                    await self._record_safety_event(
-                        child,
-                        user_message,
-                        output_decision.category,
-                        source="output",
-                        action="replaced",
-                    )
-                    response_content = output_decision.response
-                    safety_notes = "Ответ модели заменён фильтром безопасности."
 
             await self._add_message_in_transaction(
                 session_id=session.id,
@@ -645,6 +653,7 @@ class ChatService(TransactionMixin):
             ChildNotFoundError,
             ChatSessionNotFoundError,
             AssignmentNotFoundError,
+            ProcessingRestrictedError,
         ):
             await self._rollback()
             raise
@@ -666,7 +675,8 @@ class ChatService(TransactionMixin):
         tokens_used: Optional[int] = None
 
         try:
-            await self._verify_child_access(child_id, access)
+            child = await self._verify_child_access(child_id, access)
+            await self._ensure_child_processing_allowed(child)
 
             session = await self.get_or_create_active_session(
                 child_id=child_id,
@@ -706,49 +716,41 @@ class ChatService(TransactionMixin):
 
             full_parts: list[str] = []
             safety_notes = None
-            prefilter_result = self._prefilter_message(
+            matched_category = self._prefilter_message(
                 user_message,
                 child.safety_level,
             )
-            if prefilter_result:
-                blocked_response, matched_category = prefilter_result
+            if matched_category:
                 await self._record_safety_event(
                     child,
                     user_message,
                     matched_category,
                 )
-                safety_notes = "Вопрос остановлен базовым фильтром безопасности."
-                full_parts.append(blocked_response)
-            else:
-                async for stream_item in llm_service.stream_response(
-                    child_name=child.name,
-                    grade=child.grade,
-                    conversation_history=conversation_history,
-                    user_message=user_message,
-                    teaching_profile=child.teaching_profile,
-                    custom_instructions=child.custom_instructions,
-                ):
-                    if isinstance(stream_item, tuple):
-                        chunk, usage = stream_item
-                        if usage is not None:
-                            tokens_used = usage
-                    else:
-                        chunk = stream_item
-                    full_parts.append(chunk)
+            async for stream_item in llm_service.stream_response(
+                child_name=child.name,
+                grade=child.grade,
+                conversation_history=conversation_history,
+                user_message=user_message,
+                teaching_profile=child.teaching_profile,
+                custom_instructions=child.custom_instructions,
+            ):
+                if isinstance(stream_item, tuple):
+                    chunk, usage = stream_item
+                    if usage is not None:
+                        tokens_used = usage
+                else:
+                    chunk = stream_item
+                full_parts.append(chunk)
 
             response_content = "".join(full_parts)
-            if not prefilter_result:
-                output_decision = scan_output(response_content)
-                if output_decision:
-                    await self._record_safety_event(
-                        child,
-                        user_message,
-                        output_decision.category,
-                        source="output",
-                        action="replaced",
-                    )
-                    response_content = output_decision.response
-                    safety_notes = "Ответ модели заменён фильтром безопасности."
+            output_decision = scan_output(response_content)
+            if output_decision:
+                await self._record_safety_event(
+                    child,
+                    user_message,
+                    output_decision.category,
+                    source="output",
+                )
             yield response_content, False, active_session_id, None, None
             await self._add_message_in_transaction(
                 session_id=session.id,
@@ -777,6 +779,7 @@ class ChatService(TransactionMixin):
             ChildNotFoundError,
             ChatSessionNotFoundError,
             AssignmentNotFoundError,
+            ProcessingRestrictedError,
         ):
             await self._rollback()
             raise

@@ -12,14 +12,12 @@ from app.config import settings
 from app.core.rate_limit import limiter
 from app.core.rate_limit_handlers import rate_limit_exceeded_handler
 from app.database import engine
-from app.services.firebase import init_firebase
 from app.core.logging import setup_logging
 from app.services.llm.gigachat import close_gigachat_service
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     setup_logging()
-    init_firebase()
     yield
     await close_gigachat_service()
     await engine.dispose()

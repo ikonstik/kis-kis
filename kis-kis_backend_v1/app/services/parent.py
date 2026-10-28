@@ -8,12 +8,18 @@ from app.repositories.prefilter_hit_repo import PrefilterHitRepository
 from app.schemas.child import ChildCreate, ChildUpdate, ChildResponse
 from app.schemas.child_token import ChildTokenResponse
 from app.schemas.safety import SafetyEventListResponse, SafetyEventResponse
+from app.core.datetime_utils import utc_now
 from app.core.exceptions import (
     UserNotFoundError,
     ChildNotFoundError,
     DuplicateChildError,
     DatabaseError,
+    ConsentRequiredError,
+    ProcessingRestrictedError,
 )
+from app.core.consent_catalog import JOURNAL, LEGAL_REP
+from app.core.privacy import ensure_processing_allowed, ensure_stored_legal_rep_consent
+from app.repositories.consent_record_repo import ConsentRecordRepository
 from app.core.transactions import TransactionMixin
 from app.services.child_token import get_child_token_service
 
@@ -26,11 +32,12 @@ class ParentService(TransactionMixin):
         self.user_repo = UserRepository(db)
         self.child_repo = ChildRepository(db)
         self.prefilter_hit_repo = PrefilterHitRepository(db)
+        self.consent_repo = ConsentRecordRepository(db)
 
-    async def _get_parent_by_firebase_uid(self, firebase_uid: str):
-        user = await self.user_repo.get_by_firebase_uid(firebase_uid)
+    async def _get_parent(self, parent_id: UUID):
+        user = await self.user_repo.get_by_id(parent_id)
         if not user:
-            raise UserNotFoundError(f"User with firebase_uid {firebase_uid} not found")
+            raise UserNotFoundError(f"User with id {parent_id} not found")
         return user
 
     async def _get_child_with_owner_check(self, child_id: UUID, parent_id: UUID):
@@ -42,16 +49,17 @@ class ParentService(TransactionMixin):
         return child
 
     async def issue_child_token(
-        self, firebase_uid: str, child_id: UUID
+        self, parent_id: UUID, child_id: UUID
     ) -> ChildTokenResponse:
         logger.info(
             "Issuing child session token",
-            firebase_uid=firebase_uid,
+            parent_id=str(parent_id),
             child_id=str(child_id),
         )
 
         try:
-            parent = await self._get_parent_by_firebase_uid(firebase_uid)
+            parent = await self._get_parent(parent_id)
+            ensure_processing_allowed(parent)
             child = await self._get_child_with_owner_check(child_id, parent.id)
 
             token, expires_in = get_child_token_service().create_token(
@@ -63,7 +71,7 @@ class ParentService(TransactionMixin):
                 child_id=child_id,
                 expires_in=expires_in,
             )
-        except (UserNotFoundError, ChildNotFoundError):
+        except (UserNotFoundError, ChildNotFoundError, ProcessingRestrictedError):
             raise
         except Exception as e:
             logger.error(
@@ -74,15 +82,15 @@ class ParentService(TransactionMixin):
             )
             raise DatabaseError(f"Failed to issue child token: {e}") from e
 
-    async def revoke_child_tokens(self, firebase_uid: str, child_id: UUID) -> None:
+    async def revoke_child_tokens(self, parent_id: UUID, child_id: UUID) -> None:
         logger.info(
             "Revoking child session tokens",
-            firebase_uid=firebase_uid,
+            parent_id=str(parent_id),
             child_id=str(child_id),
         )
 
         try:
-            parent = await self._get_parent_by_firebase_uid(firebase_uid)
+            parent = await self._get_parent(parent_id)
             child = await self._get_child_with_owner_check(child_id, parent.id)
             await self.child_repo.update(
                 child_id, {"token_version": child.token_version + 1}
@@ -103,13 +111,15 @@ class ParentService(TransactionMixin):
 
     async def create_child(
         self,
-        firebase_uid: str,
+        parent_id: UUID,
         child_data: ChildCreate,
     ) -> ChildResponse:
-        logger.info("Creating child", firebase_uid=firebase_uid, name=child_data.name)
+        logger.info("Creating child", parent_id=str(parent_id), name=child_data.name)
 
         try:
-            parent = await self._get_parent_by_firebase_uid(firebase_uid)
+            parent = await self._get_parent(parent_id)
+            ensure_processing_allowed(parent)
+            ensure_stored_legal_rep_consent(parent)
 
             existing = await self.child_repo.get_by_parent_and_name(
                 parent.id, child_data.name
@@ -119,6 +129,8 @@ class ParentService(TransactionMixin):
                     f"Child with name '{child_data.name}' already exists"
                 )
 
+            now = utc_now()
+            journal_consent = bool(getattr(parent, "journal_consent", False))
             child = await self.child_repo.create(
                 {
                     "parent_id": parent.id,
@@ -128,7 +140,17 @@ class ParentService(TransactionMixin):
                     "teaching_profile": child_data.teaching_profile,
                     "safety_level": child_data.safety_level,
                     "custom_instructions": child_data.custom_instructions,
+                    "legal_rep_consent": True,
+                    "legal_rep_consent_at": now,
+                    "journal_consent": journal_consent,
+                    "journal_consent_at": now if journal_consent else None,
                 }
+            )
+            await self.consent_repo.upsert(
+                parent.id, LEGAL_REP, True, child_id=child.id
+            )
+            await self.consent_repo.upsert(
+                parent.id, JOURNAL, journal_consent, child_id=child.id
             )
             child = await self._commit_and_refresh(child)
 
@@ -140,23 +162,28 @@ class ParentService(TransactionMixin):
 
             return ChildResponse.model_validate(child)
 
-        except (UserNotFoundError, DuplicateChildError):
+        except (
+            UserNotFoundError,
+            DuplicateChildError,
+            ProcessingRestrictedError,
+            ConsentRequiredError,
+        ):
             raise
         except Exception as e:
             await self._rollback()
             logger.error(
                 "Failed to create child",
                 error=str(e),
-                firebase_uid=firebase_uid,
+                parent_id=str(parent_id),
                 exc_info=True,
             )
             raise DatabaseError(f"Failed to create child: {e}") from e
 
-    async def get_children(self, firebase_uid: str) -> List[ChildResponse]:
-        logger.info("Fetching children", firebase_uid=firebase_uid)
+    async def get_children(self, parent_id: UUID) -> List[ChildResponse]:
+        logger.info("Fetching children", parent_id=str(parent_id))
 
         try:
-            parent = await self._get_parent_by_firebase_uid(firebase_uid)
+            parent = await self._get_parent(parent_id)
             children = await self.child_repo.get_by_parent_id(parent.id)
 
             logger.info("Children fetched", count=len(children))
@@ -168,16 +195,16 @@ class ParentService(TransactionMixin):
             logger.error(
                 "Failed to fetch children",
                 error=str(e),
-                firebase_uid=firebase_uid,
+                parent_id=str(parent_id),
                 exc_info=True,
             )
             raise DatabaseError(f"Failed to fetch children: {e}") from e
 
-    async def get_child(self, firebase_uid: str, child_id: UUID) -> ChildResponse:
-        logger.info("Fetching child", firebase_uid=firebase_uid, child_id=str(child_id))
+    async def get_child(self, parent_id: UUID, child_id: UUID) -> ChildResponse:
+        logger.info("Fetching child", parent_id=str(parent_id), child_id=str(child_id))
 
         try:
-            parent = await self._get_parent_by_firebase_uid(firebase_uid)
+            parent = await self._get_parent(parent_id)
             child = await self._get_child_with_owner_check(child_id, parent.id)
 
             return ChildResponse.model_validate(child)
@@ -188,7 +215,7 @@ class ParentService(TransactionMixin):
             logger.error(
                 "Failed to fetch child",
                 error=str(e),
-                firebase_uid=firebase_uid,
+                parent_id=str(parent_id),
                 child_id=str(child_id),
                 exc_info=True,
             )
@@ -196,17 +223,26 @@ class ParentService(TransactionMixin):
 
     async def update_child(
         self,
-        firebase_uid: str,
+        parent_id: UUID,
         child_id: UUID,
         update_data: ChildUpdate,
     ) -> ChildResponse:
-        logger.info("Updating child", firebase_uid=firebase_uid, child_id=str(child_id))
+        logger.info("Updating child", parent_id=str(parent_id), child_id=str(child_id))
 
         try:
-            parent = await self._get_parent_by_firebase_uid(firebase_uid)
+            parent = await self._get_parent(parent_id)
             await self._get_child_with_owner_check(child_id, parent.id)
-
             update_dict = update_data.model_dump(exclude_unset=True)
+
+            if "journal_consent" in update_dict:
+                granted = bool(update_dict["journal_consent"])
+                update_dict["journal_consent"] = granted
+                update_dict["journal_consent_at"] = utc_now() if granted else None
+                await self.consent_repo.upsert(
+                    parent.id, JOURNAL, granted, child_id=child_id
+                )
+                if not granted:
+                    await self.prefilter_hit_repo.delete_by_child(child_id)
 
             if not update_dict:
                 child = await self.child_repo.get_by_id(child_id)
@@ -224,7 +260,7 @@ class ParentService(TransactionMixin):
             logger.error(
                 "Failed to update child",
                 error=str(e),
-                firebase_uid=firebase_uid,
+                parent_id=str(parent_id),
                 child_id=str(child_id),
                 exc_info=True,
             )
@@ -232,13 +268,13 @@ class ParentService(TransactionMixin):
 
     async def delete_child(
         self,
-        firebase_uid: str,
+        parent_id: UUID,
         child_id: UUID,
     ) -> bool:
-        logger.info("Deleting child", firebase_uid=firebase_uid, child_id=str(child_id))
+        logger.info("Deleting child", parent_id=str(parent_id), child_id=str(child_id))
 
         try:
-            parent = await self._get_parent_by_firebase_uid(firebase_uid)
+            parent = await self._get_parent(parent_id)
             await self._get_child_with_owner_check(child_id, parent.id)
 
             result = await self.child_repo.delete(child_id)
@@ -256,7 +292,7 @@ class ParentService(TransactionMixin):
             logger.error(
                 "Failed to delete child",
                 error=str(e),
-                firebase_uid=firebase_uid,
+                parent_id=str(parent_id),
                 child_id=str(child_id),
                 exc_info=True,
             )
@@ -264,14 +300,24 @@ class ParentService(TransactionMixin):
 
     async def list_safety_events(
         self,
-        firebase_uid: str,
+        parent_id: UUID,
         child_id: UUID,
         limit: int,
         offset: int,
     ) -> SafetyEventListResponse:
         try:
-            parent = await self._get_parent_by_firebase_uid(firebase_uid)
-            await self._get_child_with_owner_check(child_id, parent.id)
+            parent = await self._get_parent(parent_id)
+            child = await self._get_child_with_owner_check(child_id, parent.id)
+            await self.prefilter_hit_repo.delete_expired()
+            if child.journal_consent is not True:
+                await self._commit()
+                return SafetyEventListResponse(
+                    events=[],
+                    total=0,
+                    limit=limit,
+                    offset=offset,
+                    has_more=False,
+                )
             events, total = await self.prefilter_hit_repo.list_by_child_paginated(
                 child_id,
                 parent.id,

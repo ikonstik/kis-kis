@@ -25,10 +25,9 @@ class TestUserRepository:
     def repo(self, mock_db):
         return UserRepository(mock_db)
 
-    async def test_get_by_firebase_uid_success(self, repo, mock_db):
+    async def test_get_by_email_success(self, repo, mock_db):
         mock_user = MagicMock()
         mock_user.id = uuid4()
-        mock_user.firebase_uid = "test_uid"
         mock_user.email = "test@example.com"
 
         mock_result = AsyncMock()
@@ -37,20 +36,20 @@ class TestUserRepository:
 
         mock_db.execute.return_value = mock_result
 
-        result = await repo.get_by_firebase_uid("test_uid")
+        result = await repo.get_by_email("test@example.com")
 
         assert result is not None
-        assert result.firebase_uid == "test_uid"
+        assert result.email == "test@example.com"
         mock_db.execute.assert_called_once()
 
-    async def test_get_by_firebase_uid_not_found(self, repo, mock_db):
+    async def test_get_by_email_not_found(self, repo, mock_db):
         mock_result = AsyncMock()
         mock_result.scalars = MagicMock(return_value=mock_result)
         mock_result.first = MagicMock(return_value=None)
 
         mock_db.execute.return_value = mock_result
 
-        result = await repo.get_by_firebase_uid("not_exist")
+        result = await repo.get_by_email("missing@example.com")
 
         assert result is None
 
@@ -71,17 +70,17 @@ class TestUserRepository:
         assert result.id == user_id
 
     async def test_create_user(self, repo, mock_db):
-        user_data = {"firebase_uid": "new_uid", "email": "test@example.com"}
+        user_data = {"email": "test@example.com", "password_hash": "hashed"}
 
         mock_user = MagicMock()
         mock_user.id = uuid4()
-        mock_user.firebase_uid = user_data["firebase_uid"]
         mock_user.email = user_data["email"]
+        mock_user.password_hash = user_data["password_hash"]
 
         async def refresh_side_effect(obj):
             obj.id = mock_user.id
-            obj.firebase_uid = mock_user.firebase_uid
             obj.email = mock_user.email
+            obj.password_hash = mock_user.password_hash
 
         mock_db.refresh.side_effect = refresh_side_effect
 

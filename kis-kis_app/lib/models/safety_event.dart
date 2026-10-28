@@ -45,7 +45,16 @@ class SafetyEvent {
   String get sourceLabel =>
       source == 'output' ? 'Ответ ассистента' : 'Сообщение';
 
-  String get actionLabel => action == 'replaced' ? 'Заменено' : 'Заблокировано';
+  String get actionLabel {
+    switch (action) {
+      case 'replaced':
+        return 'Заменено';
+      case 'logged':
+        return 'Записано';
+      default:
+        return 'Заблокировано';
+    }
+  }
 }
 
 class SafetyEventPage {

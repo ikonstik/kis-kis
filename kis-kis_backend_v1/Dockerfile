@@ -11,7 +11,7 @@ RUN uv pip install --system -r pyproject.toml
 COPY . .
 
 COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+RUN sed -i 's/\r$//' /entrypoint.sh && chmod +x /entrypoint.sh
 
 RUN useradd --create-home --shell /bin/bash appuser \
     && chown -R appuser:appuser /app

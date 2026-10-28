@@ -21,6 +21,7 @@ __pycache__/
 venv/
 build/
 dist/
+research/
 wheels/
 *.egg-info/
 postgres_data/

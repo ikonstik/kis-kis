@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -79,10 +78,7 @@ void main() {
 
 class _FakeAuthService implements AuthService {
   @override
-  User? get currentFirebaseUser => null;
-
-  @override
-  Future<String> getFirebaseIdToken({bool forceRefresh = false}) async {
+  Future<String> getParentToken() async {
     return 'parent-token';
   }
 

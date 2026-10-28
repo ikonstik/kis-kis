@@ -22,6 +22,11 @@ class ParentHomeScreen extends ConsumerWidget {
         title: const Text('Мои дети'),
         actions: [
           IconButton(
+            onPressed: () => context.push('/parent/privacy'),
+            icon: const Icon(Icons.privacy_tip_outlined),
+            tooltip: 'Конфиденциальность',
+          ),
+          IconButton(
             onPressed: () async {
               await ref.read(childSessionServiceProvider).clearSession();
               await ref.read(authServiceProvider).signOut();
@@ -40,9 +45,22 @@ class ParentHomeScreen extends ConsumerWidget {
           children: [
             userAsync.when(
               data: (user) => Appear(
-                child: Text(
-                  user != null ? 'Привет, ${user.email}' : '',
-                  style: Theme.of(context).textTheme.titleMedium,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      user != null ? 'Привет, ${user.email}' : '',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    if (user?.processingRestricted == true) ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Обработка ограничена. Чат и задания остановлены, '
+                        'кабинет доступен.',
+                        style: TextStyle(color: AppColors.cocoaMuted),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               loading: () => const SizedBox.shrink(),
@@ -93,7 +111,12 @@ class ParentHomeScreen extends ConsumerWidget {
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.push('/parent/children/add'),
+        onPressed: userAsync.maybeWhen(
+          data: (user) => user?.processingRestricted == true
+              ? null
+              : () => context.push('/parent/children/add'),
+          orElse: () => () => context.push('/parent/children/add'),
+        ),
         icon: const Icon(Icons.add_rounded),
         label: const Text('Добавить'),
       ),

@@ -1,12 +1,14 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../legal/consent_texts.dart';
+import '../../models/api_exception.dart';
 import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/appear.dart';
 import '../../widgets/auth_field_decoration.dart';
+import '../../widgets/consent_checkbox.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
@@ -21,6 +23,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   final _passwordController = TextEditingController();
   final _confirmController = TextEditingController();
   bool _isLoading = false;
+  bool _passwordVisible = false;
+  bool _confirmVisible = false;
+  bool _parentConsent = false;
+  bool _legalRepConsent = false;
+  bool _journalConsent = false;
+  String? _parentConsentError;
+  String? _legalRepConsentError;
   String? _error;
 
   final _emailFocusNode = FocusNode();
@@ -49,20 +58,38 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (!_parentConsent || !_legalRepConsent) {
+      setState(() {
+        _parentConsentError = _parentConsent
+            ? null
+            : 'Нужно дать это согласие, чтобы создать аккаунт';
+        _legalRepConsentError = _legalRepConsent
+            ? null
+            : 'Нужно дать это согласие, чтобы создать аккаунт';
+      });
+      return;
+    }
 
     setState(() {
       _isLoading = true;
       _error = null;
+      _parentConsentError = null;
+      _legalRepConsentError = null;
     });
 
     try {
       final auth = ref.read(authServiceProvider);
-      await auth.register(_emailController.text, _passwordController.text);
-      await auth.fetchOrCreateUser();
+      await auth.register(
+        _emailController.text,
+        _passwordController.text,
+        parentConsent: _parentConsent,
+        legalRepConsent: _legalRepConsent,
+        journalConsent: _journalConsent,
+      );
       await auth.saveRole(roleParent);
       if (mounted) context.go('/parent');
-    } on FirebaseAuthException catch (e) {
-      setState(() => _error = e.message ?? 'Ошибка регистрации');
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
     } catch (e) {
       setState(() => _error = e.toString());
     } finally {
@@ -128,11 +155,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     _confirmFocusNode,
                   ),
                   controller: _passwordController,
-                  obscureText: true,
+                  obscureText: !_passwordVisible,
                   decoration: authFieldDecoration(
                     labelText: 'Пароль',
                     prefixIcon: Icons.lock,
-                    onClear: () => _passwordController.clear(),
+                    suffixIcon: HoldToRevealSuffix(
+                      visible: _passwordVisible,
+                      onHoldChanged: (visible) {
+                        setState(() => _passwordVisible = visible);
+                      },
+                    ),
                   ),
                   validator: (v) =>
                       v == null || v.length < 6 ? 'Минимум 6 символов' : null,
@@ -142,11 +174,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   focusNode: _confirmFocusNode,
                   onFieldSubmitted: (_) => _submit(),
                   controller: _confirmController,
-                  obscureText: true,
+                  obscureText: !_confirmVisible,
                   decoration: authFieldDecoration(
                     labelText: 'Повторите пароль',
                     prefixIcon: Icons.lock,
-                    onClear: () => _confirmController.clear(),
+                    suffixIcon: HoldToRevealSuffix(
+                      visible: _confirmVisible,
+                      onHoldChanged: (visible) {
+                        setState(() => _confirmVisible = visible);
+                      },
+                    ),
                   ),
                   validator: (v) {
                     if (v != _passwordController.text) {
@@ -159,6 +196,34 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   const SizedBox(height: 12),
                   Text(_error!, style: const TextStyle(color: Colors.red)),
                 ],
+                const SizedBox(height: 20),
+                ConsentCheckbox(
+                  consent: ConsentTexts.parent,
+                  value: _parentConsent,
+                  onChanged: (value) {
+                    setState(() {
+                      _parentConsent = value;
+                      _parentConsentError = null;
+                    });
+                  },
+                  errorText: _parentConsentError,
+                ),
+                ConsentCheckbox(
+                  consent: ConsentTexts.legalRep,
+                  value: _legalRepConsent,
+                  onChanged: (value) {
+                    setState(() {
+                      _legalRepConsent = value;
+                      _legalRepConsentError = null;
+                    });
+                  },
+                  errorText: _legalRepConsentError,
+                ),
+                ConsentCheckbox(
+                  consent: ConsentTexts.journal,
+                  value: _journalConsent,
+                  onChanged: (value) => setState(() => _journalConsent = value),
+                ),
                 const SizedBox(height: 24),
                 ElevatedButton(
                   onPressed: _isLoading ? null : _submit,

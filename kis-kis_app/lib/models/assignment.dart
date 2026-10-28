@@ -1,3 +1,36 @@
+class AssignmentDraft {
+  const AssignmentDraft({required this.prompt, required this.answer});
+
+  factory AssignmentDraft.fromJson(Map<String, dynamic> json) {
+    return AssignmentDraft(
+      prompt: json['prompt'] as String,
+      answer: json['answer'] as String,
+    );
+  }
+
+  final String prompt;
+  final String answer;
+
+  Map<String, dynamic> toJson() => {'prompt': prompt, 'answer': answer};
+}
+
+class AssignmentDraftBatch {
+  const AssignmentDraftBatch({required this.title, required this.candidates});
+
+  factory AssignmentDraftBatch.fromJson(Map<String, dynamic> json) {
+    final list = json['candidates'] as List<dynamic>? ?? [];
+    return AssignmentDraftBatch(
+      title: json['title'] as String? ?? 'Задания',
+      candidates: list
+          .map((item) => AssignmentDraft.fromJson(item as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
+  final String title;
+  final List<AssignmentDraft> candidates;
+}
+
 class AssignmentTask {
   const AssignmentTask({
     required this.id,

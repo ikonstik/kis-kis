@@ -58,7 +58,7 @@ class ChildSessionService {
   final FlutterSecureStorage _storage;
 
   Future<ChildToken> issueTokenFromParent(String childId) async {
-    final parentToken = await _authService.getFirebaseIdToken();
+    final parentToken = await _authService.getParentToken();
     final json = await _apiClient.post(
       '/parents/children/$childId/token',
       token: parentToken,

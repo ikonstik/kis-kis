@@ -1,8 +1,8 @@
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../models/api_exception.dart';
 import '../../services/auth_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/appear.dart';
@@ -20,6 +20,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isLoading = false;
+  bool _passwordVisible = false;
   String? _error;
 
   final _emailFocusNode = FocusNode();
@@ -54,26 +55,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     try {
       final auth = ref.read(authServiceProvider);
       await auth.signIn(_emailController.text, _passwordController.text);
-      await auth.fetchOrCreateUser();
       await auth.saveRole(roleParent);
       if (mounted) context.go('/parent');
-    } on FirebaseAuthException catch (e) {
-      setState(() => _error = _mapFirebaseError(e));
+    } on ApiException catch (e) {
+      setState(() => _error = e.message);
     } catch (e) {
       setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
-  }
-
-  String _mapFirebaseError(FirebaseAuthException e) {
-    return switch (e.code) {
-      'user-not-found' ||
-      'wrong-password' ||
-      'invalid-credential' => 'Неверный email или пароль',
-      'invalid-email' => 'Некорректный email',
-      _ => e.message ?? 'Ошибка входа',
-    };
   }
 
   @override
@@ -135,11 +125,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     focusNode: _passwordFocusNode,
                     onFieldSubmitted: (_) => _submit(),
                     controller: _passwordController,
-                    obscureText: true,
+                    obscureText: !_passwordVisible,
                     decoration: authFieldDecoration(
                       labelText: 'Пароль',
                       prefixIcon: Icons.lock,
-                      onClear: () => _passwordController.clear(),
+                      suffixIcon: HoldToRevealSuffix(
+                        visible: _passwordVisible,
+                        onHoldChanged: (visible) {
+                          setState(() => _passwordVisible = visible);
+                        },
+                      ),
                     ),
                     validator: (v) =>
                         v == null || v.length < 6 ? 'Минимум 6 символов' : null,

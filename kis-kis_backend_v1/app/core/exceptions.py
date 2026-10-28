@@ -6,6 +6,22 @@ class UserNotFoundError(DomainError):
     pass
 
 
+class EmailAlreadyExistsError(DomainError):
+    pass
+
+
+class InvalidCredentialsError(DomainError):
+    pass
+
+
+class ConsentRequiredError(DomainError):
+    pass
+
+
+class ProcessingRestrictedError(DomainError):
+    pass
+
+
 class ChildNotFoundError(DomainError):
     pass
 

@@ -14,7 +14,7 @@ from app.schemas.message import MessageCreate
 from tests.mocks.mock_data import (
     CHILD_ID,
     SESSION_ID,
-    FIREBASE_UID,
+    USER_ID,
     mock_user,
     mock_user_entity,
     mock_child_entity,
@@ -24,30 +24,32 @@ from tests.mocks.mock_data import (
 
 pytestmark = pytest.mark.unit
 
-PARENT_ACCESS = ChatAccess(firebase_uid=FIREBASE_UID)
+PARENT_ACCESS = ChatAccess(parent_id=USER_ID)
 CHILD_ACCESS = ChatAccess(scoped_child_id=CHILD_ID)
 
 
 class TestAuthService:
-    async def test_get_user_by_firebase_uid_not_found(
+    async def test_get_user_by_id_not_found(
         self, mock_auth_service, mock_user_repository
     ):
-        mock_user_repository.get_by_firebase_uid.return_value = None
+        mock_user_repository.get_by_id.return_value = None
 
         with pytest.raises(UserNotFoundError):
-            await mock_auth_service.get_user_by_firebase_uid("not_exist")
+            await mock_auth_service.get_user_by_id(USER_ID)
 
 
 class TestParentService:
     async def test_create_child_success(
         self, mock_parent_service, mock_child_repository, mock_user_repository
     ):
-        mock_user_repository.get_by_firebase_uid.return_value = mock_user()
+        mock_user_repository.get_by_id.return_value = mock_user()
         mock_child_repository.create.return_value = mock_child_entity()
 
-        child_data = ChildCreate(name="Анна", grade=5, avatar_type="fox")
+        child_data = ChildCreate(
+            name="Анна", grade=5, avatar_type="fox", legal_rep_consent=True
+        )
 
-        result = await mock_parent_service.create_child(FIREBASE_UID, child_data)
+        result = await mock_parent_service.create_child(USER_ID, child_data)
 
         assert result is not None
         mock_child_repository.create.assert_called_once()
@@ -55,24 +57,26 @@ class TestParentService:
     async def test_create_child_duplicate_name(
         self, mock_parent_service, mock_child_repository, mock_user_repository
     ):
-        mock_user_repository.get_by_firebase_uid.return_value = mock_user()
+        mock_user_repository.get_by_id.return_value = mock_user()
         mock_child_repository.get_by_parent_and_name.return_value = mock_child_entity()
 
-        child_data = ChildCreate(name="Анна", grade=5, avatar_type="fox")
+        child_data = ChildCreate(
+            name="Анна", grade=5, avatar_type="fox", legal_rep_consent=True
+        )
 
         with pytest.raises(DuplicateChildError):
-            await mock_parent_service.create_child(FIREBASE_UID, child_data)
+            await mock_parent_service.create_child(USER_ID, child_data)
 
     async def test_get_children_success(
         self, mock_parent_service, mock_child_repository, mock_user_repository
     ):
-        mock_user_repository.get_by_firebase_uid.return_value = mock_user()
+        mock_user_repository.get_by_id.return_value = mock_user()
         mock_child_repository.get_by_parent_id.return_value = [
             mock_child_entity(),
             mock_child_entity(),
         ]
 
-        result = await mock_parent_service.get_children(FIREBASE_UID)
+        result = await mock_parent_service.get_children(USER_ID)
 
         assert isinstance(result, list)
         assert len(result) == 2
@@ -80,7 +84,7 @@ class TestParentService:
     async def test_get_child_not_found(
         self, mock_parent_service, mock_child_repository, mock_user_repository
     ):
-        mock_parent_service._get_parent_by_firebase_uid = AsyncMock(
+        mock_parent_service._get_parent = AsyncMock(
             return_value=mock_user_entity()
         )
         mock_parent_service._get_child_with_owner_check = AsyncMock(
@@ -88,28 +92,28 @@ class TestParentService:
         )
 
         with pytest.raises(ChildNotFoundError):
-            await mock_parent_service.get_child(FIREBASE_UID, uuid4())
+            await mock_parent_service.get_child(USER_ID, uuid4())
 
     async def test_get_child_success(
         self, mock_parent_service, mock_child_repository, mock_user_repository
     ):
-        mock_user_repository.get_by_firebase_uid.return_value = mock_user()
+        mock_user_repository.get_by_id.return_value = mock_user()
         mock_child_repository.get_by_id.return_value = mock_child_entity()
 
-        result = await mock_parent_service.get_child(FIREBASE_UID, CHILD_ID)
+        result = await mock_parent_service.get_child(USER_ID, CHILD_ID)
 
         assert result is not None
 
     async def test_update_child_success(
         self, mock_parent_service, mock_child_repository, mock_user_repository
     ):
-        mock_user_repository.get_by_firebase_uid.return_value = mock_user()
+        mock_user_repository.get_by_id.return_value = mock_user()
         mock_child_repository.update.return_value = mock_child_entity()
 
         update_data = ChildUpdate(name="Анна Петрова", grade=6)
 
         result = await mock_parent_service.update_child(
-            FIREBASE_UID, CHILD_ID, update_data
+            USER_ID, CHILD_ID, update_data
         )
 
         assert result is not None
@@ -118,10 +122,10 @@ class TestParentService:
     async def test_delete_child_success(
         self, mock_parent_service, mock_child_repository, mock_user_repository
     ):
-        mock_user_repository.get_by_firebase_uid.return_value = mock_user()
+        mock_user_repository.get_by_id.return_value = mock_user()
         mock_child_repository.delete.return_value = True
 
-        result = await mock_parent_service.delete_child(FIREBASE_UID, CHILD_ID)
+        result = await mock_parent_service.delete_child(USER_ID, CHILD_ID)
 
         assert result is True
         mock_child_repository.delete.assert_called_once()
@@ -133,7 +137,7 @@ class TestParentService:
         child.token_version = 2
         mock_parent_service._get_child_with_owner_check.return_value = child
 
-        await mock_parent_service.revoke_child_tokens(FIREBASE_UID, CHILD_ID)
+        await mock_parent_service.revoke_child_tokens(USER_ID, CHILD_ID)
 
         mock_child_repository.update.assert_awaited_once_with(
             CHILD_ID, {"token_version": 3}
@@ -158,9 +162,7 @@ class TestChatService:
     ):
         result = mock_chat_service._prefilter_message(message, safety_level)
 
-        assert result is not None
-        _, category = result
-        assert category == expected_category
+        assert result == expected_category
 
     def test_prefilter_cannot_be_disabled(self, mock_chat_service):
         assert mock_chat_service._prefilter_message(

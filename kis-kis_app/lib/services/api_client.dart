@@ -12,7 +12,7 @@ class ApiClient {
 
   Future<Map<String, dynamic>> get(
     String path, {
-    required String token,
+    String? token,
     Map<String, String>? query,
   }) async {
     final uri = _uri(path, query);
@@ -22,7 +22,7 @@ class ApiClient {
 
   Future<Map<String, dynamic>> post(
     String path, {
-    required String token,
+    String? token,
     Map<String, dynamic>? body,
     Map<String, String>? query,
   }) async {
@@ -37,7 +37,7 @@ class ApiClient {
 
   Future<Map<String, dynamic>> patch(
     String path, {
-    required String token,
+    String? token,
     Map<String, dynamic>? body,
   }) async {
     final uri = _uri(path);
@@ -51,7 +51,7 @@ class ApiClient {
 
   Future<void> delete(
     String path, {
-    required String token,
+    String? token,
     Map<String, String>? query,
   }) async {
     final uri = _uri(path, query);
@@ -62,7 +62,7 @@ class ApiClient {
 
   Stream<Map<String, dynamic>> postStream(
     String path, {
-    required String token,
+    String? token,
     required Map<String, dynamic> body,
   }) async* {
     final request = http.Request('POST', _uri(path));
@@ -93,10 +93,15 @@ class ApiClient {
     ).replace(queryParameters: query?.isEmpty == true ? null : query);
   }
 
-  Map<String, String> _headers(String token) => {
-    'Authorization': 'Bearer $token',
-    'Content-Type': 'application/json',
-  };
+  Map<String, String> _headers(String? token) {
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+    };
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    return headers;
+  }
 
   Map<String, dynamic> _decode(http.Response response) {
     if (response.statusCode >= 200 && response.statusCode < 300) {

@@ -125,6 +125,11 @@ class _AddChildScreenState extends ConsumerState<AddChildScreen> {
                     );
                   }).toList(),
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  teachingProfileDescriptions[_teachingProfile] ?? '',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
                 const SizedBox(height: 20),
                 Text(
                   'Уровень безопасности',
@@ -143,8 +148,7 @@ class _AddChildScreenState extends ConsumerState<AddChildScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Базовую безопасность отключить нельзя. Усиленный режим '
-                  'добавляет более строгие ограничения.',
+                  safetyLevelDescriptions[_safetyLevel] ?? '',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 16),

@@ -15,6 +15,8 @@ class ChildCreate(BaseSchema):
     teaching_profile: TeachingProfile = Field(default="mentor")
     safety_level: SafetyLevel = Field(default="standard")
     custom_instructions: Optional[str] = Field(None, max_length=1000)
+    legal_rep_consent: Optional[bool] = None
+    journal_consent: Optional[bool] = None
 
     @field_validator("name")
     @classmethod
@@ -36,6 +38,7 @@ class ChildUpdate(BaseSchema):
     teaching_profile: Optional[TeachingProfile] = Field(None)
     safety_level: Optional[SafetyLevel] = Field(None)
     custom_instructions: Optional[str] = Field(None, max_length=1000)
+    journal_consent: Optional[bool] = None
 
     @field_validator("name")
     @classmethod
@@ -55,6 +58,10 @@ class ChildResponse(ChildCreate):
     parent_id: UUID = Field(...)
     created_at: datetime = Field(...)
     stars_earned: int = Field(default=0, ge=0)
+    legal_rep_consent: bool = True
+    legal_rep_consent_at: Optional[datetime] = None
+    journal_consent: bool = False
+    journal_consent_at: Optional[datetime] = None
 
 
 class ChildProfileResponse(BaseSchema):

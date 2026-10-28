@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal, Optional
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.schemas.common import BaseSchema
 
@@ -10,9 +10,39 @@ AssignmentStatus = Literal["open", "completed"]
 AssignmentTaskStatus = Literal["pending", "correct", "skipped"]
 
 
+class AssignmentTaskDraft(BaseSchema):
+    prompt: str = Field(..., min_length=1, max_length=2000)
+    answer: str = Field(..., min_length=1, max_length=2000)
+
+    @field_validator("prompt", "answer")
+    @classmethod
+    def strip_required(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Поле не может быть пустым")
+        return cleaned
+
+
+class AssignmentSuggestRequest(BaseSchema):
+    source_session_id: UUID = Field(...)
+    rejected: list[AssignmentTaskDraft] = Field(default_factory=list)
+    accepted: list[AssignmentTaskDraft] = Field(default_factory=list)
+
+
+class AssignmentCandidateResponse(BaseSchema):
+    prompt: str
+    answer: str
+
+
+class AssignmentSuggestResponse(BaseSchema):
+    title: str
+    candidates: list[AssignmentCandidateResponse] = Field(default_factory=list)
+
+
 class AssignmentCreateRequest(BaseSchema):
     source_session_id: UUID = Field(...)
-    parent_instructions: Optional[str] = Field(None, max_length=2000)
+    title: Optional[str] = Field(None, max_length=200)
+    tasks: list[AssignmentTaskDraft] = Field(..., min_length=3, max_length=3)
 
 
 class AssignmentTaskResponse(BaseSchema):

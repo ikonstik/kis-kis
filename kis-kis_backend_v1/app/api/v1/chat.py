@@ -13,6 +13,7 @@ from app.core.exceptions import (
     AssignmentNotFoundError,
     AssignmentSkipNotAllowedError,
     DatabaseError,
+    ProcessingRestrictedError,
     UserNotFoundError,
 )
 from app.core.rate_limit import get_chat_rate_limit_key, limiter
@@ -182,6 +183,8 @@ async def send_message(
             task_position=(metadata or {}).get("task_position"),
             tasks_total=(metadata or {}).get("tasks_total"),
         )
+    except ProcessingRestrictedError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     except (
         ChildNotFoundError,
         UserNotFoundError,
@@ -208,6 +211,8 @@ async def send_message_stream(
     ensure_child_id_matches_access(body.child_id, access)
     try:
         await chat_service._verify_child_access(body.child_id, access)
+    except ProcessingRestrictedError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     except (ChildNotFoundError, UserNotFoundError) as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
 
@@ -246,6 +251,9 @@ async def send_message_stream(
                 else:
                     payload = StreamChunk(content=chunk, done=False, session_id=session_id)
                 yield f"data: {payload.model_dump_json()}\n\n"
+        except ProcessingRestrictedError as e:
+            payload = StreamChunk(done=True, error=str(e))
+            yield f"data: {payload.model_dump_json()}\n\n"
         except (ChildNotFoundError, UserNotFoundError, ChatSessionNotFoundError, AssignmentNotFoundError) as e:
             payload = StreamChunk(done=True, error=str(e))
             yield f"data: {payload.model_dump_json()}\n\n"
@@ -312,6 +320,8 @@ async def skip_assignment_task(
         return AssignmentSkipResponse(reply=reply, progress=progress)
     except AssignmentSkipNotAllowedError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except ProcessingRestrictedError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     except (
         ChildNotFoundError,
         UserNotFoundError,

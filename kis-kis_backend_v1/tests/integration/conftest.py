@@ -8,22 +8,22 @@ from app.database import get_db
 from app.api.dependencies.auth import (
     get_chat_access,
     get_current_user,
+    get_current_user_id,
     get_current_user_uid,
 )
 from app.core.chat_access import ChatAccess
 from app.services.child_token import get_child_token_service
+from app.services.parent_token import get_parent_token_service
 from tests.mocks.mock_data import (
     mock_user_entity,
     mock_child_entity,
     mock_chat_session_entity,
     mock_message_entity,
     CHILD_ID,
-    FIREBASE_UID,
     USER_ID,
 )
 
 
-MOCK_FIREBASE_UID = FIREBASE_UID
 MOCK_USER_EMAIL = "parent@example.com"
 
 
@@ -40,21 +40,21 @@ def override_dependencies(request, mock_db_session):
 
     async def _get_current_user():
         return {
-            "uid": MOCK_FIREBASE_UID,
+            "id": str(USER_ID),
+            "uid": str(USER_ID),
             "email": MOCK_USER_EMAIL,
-            "email_verified": True,
-            "name": "Test Parent",
         }
 
     app.dependency_overrides[get_current_user] = _get_current_user
 
-    async def _get_current_user_uid():
-        return MOCK_FIREBASE_UID
+    async def _get_current_user_id():
+        return USER_ID
 
-    app.dependency_overrides[get_current_user_uid] = _get_current_user_uid
+    app.dependency_overrides[get_current_user_id] = _get_current_user_id
+    app.dependency_overrides[get_current_user_uid] = _get_current_user_id
 
     async def _get_chat_access():
-        return ChatAccess(firebase_uid=MOCK_FIREBASE_UID)
+        return ChatAccess(parent_id=USER_ID)
 
     app.dependency_overrides[get_chat_access] = _get_chat_access
 
@@ -85,7 +85,6 @@ async def client() -> AsyncGenerator[AsyncClient, None]:
 @pytest.fixture
 def mock_user_repo():
     repo = AsyncMock()
-    repo.get_by_firebase_uid.return_value = mock_user_entity()
     repo.get_by_id.return_value = mock_user_entity()
     repo.get_by_email.return_value = None
     repo.create.return_value = mock_user_entity()
@@ -103,6 +102,7 @@ def mock_child_repo():
     repo.create.return_value = mock_child_entity()
     repo.update.return_value = mock_child_entity()
     repo.delete.return_value = True
+    repo.increment_token_versions_for_parent = AsyncMock()
     return repo
 
 
@@ -163,10 +163,23 @@ def patch_repositories(
         yield
         return
 
+    mock_consent_repo = AsyncMock()
+    mock_consent_repo.upsert = AsyncMock()
+    mock_consent_repo.list_by_user = AsyncMock(return_value=[])
+    mock_consent_repo.get_current = AsyncMock(return_value=None)
+
     with (
         patch("app.services.auth.UserRepository", return_value=mock_user_repo),
+        patch(
+            "app.services.auth.ConsentRecordRepository",
+            return_value=mock_consent_repo,
+        ),
         patch("app.services.parent.UserRepository", return_value=mock_user_repo),
         patch("app.services.parent.ChildRepository", return_value=mock_child_repo),
+        patch(
+            "app.services.parent.ConsentRecordRepository",
+            return_value=mock_consent_repo,
+        ),
         patch(
             "app.api.dependencies.auth.ChildRepository",
             return_value=mock_child_repo,
@@ -213,7 +226,12 @@ def patch_llm(request):
 
 @pytest.fixture
 def child_data() -> Dict[str, Any]:
-    return {"name": "Анна", "grade": 5, "avatar_type": "fox"}
+    return {
+        "name": "Анна",
+        "grade": 5,
+        "avatar_type": "fox",
+        "legal_rep_consent": True,
+    }
 
 
 @pytest.fixture
@@ -247,16 +265,6 @@ def child_auth_headers(child_jwt_token: str) -> Dict[str, str]:
 
 
 @pytest.fixture
-def parent_firebase_auth_headers():
-    """Реальный get_chat_access + мок Firebase verify (родительский путь)."""
-    with patch(
-        "app.api.dependencies.auth.verify_firebase_token",
-        new_callable=AsyncMock,
-    ) as mock_verify:
-        mock_verify.return_value = {
-            "uid": MOCK_FIREBASE_UID,
-            "email": MOCK_USER_EMAIL,
-            "email_verified": True,
-            "name": "Test Parent",
-        }
-        yield {"Authorization": "Bearer firebase-parent-test-token"}
+def parent_auth_headers() -> Dict[str, str]:
+    token, _ = get_parent_token_service().create_token(USER_ID)
+    return {"Authorization": f"Bearer {token}"}

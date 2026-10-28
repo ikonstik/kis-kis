@@ -66,6 +66,19 @@ void main() {
 
     expect(page.events.single.userMessage, 'Сообщение');
     expect(page.events.single.action, 'blocked');
+    expect(page.events.single.actionLabel, 'Заблокировано');
+    expect(
+      SafetyEvent(
+        id: 'event-2',
+        childId: 'child-1',
+        userMessage: 'Сообщение',
+        matchedCategory: 'drugs',
+        source: 'input',
+        action: 'logged',
+        createdAt: DateTime.utc(2026, 10, 23),
+      ).actionLabel,
+      'Записано',
+    );
     expect(page.total, 21);
     expect(page.hasMore, isTrue);
   });

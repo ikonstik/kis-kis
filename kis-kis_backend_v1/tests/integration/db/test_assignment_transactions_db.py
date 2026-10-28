@@ -19,8 +19,8 @@ pytestmark = pytest.mark.db
 
 async def _create_assignment(db_session):
     parent = User(
-        firebase_uid=f"parent_{uuid4()}",
         email=f"p-{uuid4()}@test.local",
+        password_hash="hashed-password",
     )
     child = Child(
         parent=parent,

@@ -76,7 +76,7 @@ ssh ubuntu@<PUBLIC_IP>
 
 ```powershell
 cd c:\Users\Konstantin\Desktop\projects\kis-kis\kis-kis_backend_v1
-.\deploy\deploy.ps1 -ServerIp "<PUBLIC_IP>"
+.\deploy\deploy.ps1 -ServerIp "51.250.13.103"
 ```
 
 Скрипт:
@@ -101,7 +101,7 @@ Swagger: `http://<PUBLIC_IP>:8000/docs`
 
 ```powershell
 cd ..\kis-kis_app
-.\scripts\build_demo_apk.ps1 -ApiUrl "http://<PUBLIC_IP>:8000"
+.\scripts\build_demo_apk.ps1 -ApiUrl "http://51.250.13.103:8000"
 ```
 
 Файл: `build\kis-kis-demo.apk` — отправьте тестировщикам.

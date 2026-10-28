@@ -29,7 +29,7 @@ def _build_service():
 
 
 @pytest.mark.asyncio
-async def test_unsafe_assignment_answer_is_blocked_without_attempt():
+async def test_unsafe_assignment_answer_is_logged_and_sent_to_model():
     service, db = _build_service()
     child_id = uuid4()
     parent_id = uuid4()
@@ -42,8 +42,13 @@ async def test_unsafe_assignment_answer_is_blocked_without_attempt():
         grade=3,
         stars_earned=0,
         safety_level="standard",
+        journal_consent=True,
     )
     llm = AsyncMock()
+    llm.check_assignment_answer.return_value = {
+        "correct": False,
+        "feedback": "Подумай, как получить четыре.",
+    }
     service.assignment_repo.get_by_chat_session_id_for_update.return_value = assignment
     service.child_repo.get_by_id.return_value = child
 
@@ -54,11 +59,13 @@ async def test_unsafe_assignment_answer_is_blocked_without_attempt():
         llm_service=llm,
     )
 
-    assert "не могу помогать" in reply
-    assert task.attempts == 0
+    assert "Подумай, как получить четыре." in reply
+    assert task.attempts == 1
     assert metadata["task_position"] == 1
-    llm.check_assignment_answer.assert_not_awaited()
-    service.prefilter_hit_repo.create.assert_awaited_once()
+    llm.check_assignment_answer.assert_awaited_once()
+    recorded = service.prefilter_hit_repo.create.await_args.args[0]
+    assert recorded["matched_category"] == "weapons_or_hacking"
+    assert recorded["action"] == "logged"
     db.commit.assert_awaited_once()
 
 
@@ -113,16 +120,9 @@ async def test_create_assignment_from_chat_commits_tasks_and_intro_message():
     )
     assignment_session = SimpleNamespace(id=assignment_session_id)
     tasks = [
-        {
-            "prompt": "Сколько будет 2 + 2?",
-            "check_rubric": "Ответ равен четырём",
-            "stars": 1,
-        },
-        {
-            "prompt": "Сколько будет 3 + 3?",
-            "check_rubric": "Ответ равен шести",
-            "stars": 1,
-        },
+        {"prompt": "Сколько будет 2 + 2?", "answer": "4"},
+        {"prompt": "Сколько будет 3 + 3?", "answer": "6"},
+        {"prompt": "Сколько будет 4 + 1?", "answer": "5"},
     ]
     created_tasks = [
         SimpleNamespace(
@@ -132,7 +132,7 @@ async def test_create_assignment_from_chat_commits_tasks_and_intro_message():
             status="pending",
             child_answer=None,
             feedback=None,
-            stars=item["stars"],
+            stars=1,
             answered_at=None,
         )
         for index, item in enumerate(tasks, start=1)
@@ -143,49 +143,88 @@ async def test_create_assignment_from_chat_commits_tasks_and_intro_message():
         source_session_id=source_session_id,
         chat_session_id=assignment_session_id,
         title="Задания: сложение",
-        parent_instructions="Больше примеров из жизни",
+        parent_instructions=None,
         status="open",
         stars_awarded=0,
         created_at=datetime(2026, 9, 26, 12, 0, 0),
         completed_at=None,
         tasks=created_tasks,
     )
-    llm = AsyncMock()
-    llm.generate_assignment_tasks.return_value = (
-        "Задания: сложение",
-        tasks,
-    )
-    service.user_repo.get_by_firebase_uid.return_value = parent
+    service.user_repo.get_by_id.return_value = parent
     service.child_repo.get_by_id.return_value = child
     service.session_repo.get_by_id.return_value = source
-    service.message_repo.get_page.return_value = []
     service.session_repo.get_active_by_child_id.return_value = None
     service.session_repo.create.return_value = assignment_session
     service.assignment_repo.create.return_value = SimpleNamespace(id=assignment_id)
     service.assignment_repo.get_with_tasks.return_value = created_assignment
 
     response = await service.create_from_session(
-        firebase_uid="firebase-parent",
+        parent_id=parent.id,
         child_id=child_id,
         source_session_id=source_session_id,
-        llm_service=llm,
-        parent_instructions="Больше примеров из жизни",
+        tasks=tasks,
+        title="Задания: сложение",
     )
 
     assert response.id == assignment_id
-    assert response.parent_instructions == "Больше примеров из жизни"
-    assert response.tasks_total == 2
-    assert service.task_repo.create.await_count == 2
-    assert llm.generate_assignment_tasks.await_args.kwargs["parent_instructions"] == (
-        "Больше примеров из жизни"
-    )
+    assert response.tasks_total == 3
+    assert service.task_repo.create.await_count == 3
+    first_task = service.task_repo.create.await_args_list[0].args[0]
+    assert first_task["check_rubric"] == "4"
     session_payload = service.session_repo.create.await_args.args[0]
     assignment_payload = service.assignment_repo.create.await_args.args[0]
     assert "parent_instructions" not in session_payload
-    assert assignment_payload["parent_instructions"] == "Больше примеров из жизни"
+    assert assignment_payload["title"] == "Задания: сложение"
     service.message_repo.create.assert_awaited_once()
     db.commit.assert_awaited_once()
     db.rollback.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_suggest_assignment_does_not_write_to_database():
+    service, db = _build_service()
+    parent_id = uuid4()
+    child_id = uuid4()
+    source_session_id = uuid4()
+    service.user_repo.get_by_id.return_value = SimpleNamespace(id=parent_id)
+    service.child_repo.get_by_id.return_value = SimpleNamespace(
+        id=child_id, parent_id=parent_id, name="Аня", grade=3
+    )
+    service.session_repo.get_by_id.return_value = SimpleNamespace(
+        id=source_session_id,
+        child_id=child_id,
+        kind="chat",
+        title="Сложение",
+        parent_summary="Складывали числа",
+    )
+    service.message_repo.get_page.return_value = []
+    llm = AsyncMock()
+    llm.generate_assignment_candidates.return_value = (
+        "Задания: сложение",
+        [
+            {"prompt": "2 + 2", "answer": "4"},
+            {"prompt": "3 + 3", "answer": "6"},
+            {"prompt": "4 + 1", "answer": "5"},
+            {"prompt": "5 + 5", "answer": "10"},
+            {"prompt": "1 + 1", "answer": "2"},
+        ],
+    )
+
+    result = await service.suggest_from_session(
+        parent_id=parent_id,
+        child_id=child_id,
+        source_session_id=source_session_id,
+        llm_service=llm,
+        rejected=[{"prompt": "старое", "answer": "нет"}],
+        accepted=[],
+    )
+
+    assert len(result["candidates"]) == 5
+    assert result["title"] == "Задания: сложение"
+    service.assignment_repo.create.assert_not_awaited()
+    service.task_repo.create.assert_not_awaited()
+    db.commit.assert_not_awaited()
+    llm.generate_assignment_candidates.assert_awaited_once()
 
 
 @pytest.mark.asyncio

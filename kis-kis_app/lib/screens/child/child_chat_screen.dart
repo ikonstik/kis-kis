@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../legal/consent_texts.dart';
 import '../../models/chat_message.dart';
 import '../../models/chat_session.dart';
 import '../../providers/app_providers.dart';
@@ -28,6 +30,7 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
       await ref.read(childSessionServiceProvider).syncChildProfile();
       ref.invalidate(childSessionProvider);
       ref.read(chatControllerProvider.notifier).loadActiveSession();
+      await _showSafetyNoticeIfNeeded();
     });
   }
 
@@ -48,6 +51,30 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
         );
       }
     });
+  }
+
+  Future<void> _showSafetyNoticeIfNeeded() async {
+    final session = await ref.read(childSessionServiceProvider).loadSession();
+    final childId = session?.childId;
+    if (childId == null || !mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'safety_notice_seen_$childId';
+    if (prefs.getBool(key) == true || !mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Важно'),
+        content: const Text(ConsentTexts.childSafetyNotice),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Понятно'),
+          ),
+        ],
+      ),
+    );
+    await prefs.setBool(key, true);
   }
 
   Future<void> _send() async {

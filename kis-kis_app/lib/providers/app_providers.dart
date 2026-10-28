@@ -7,9 +7,9 @@ import '../services/child_session_service.dart';
 import '../services/parent_service.dart';
 
 final appUserProvider = FutureProvider<AppUser?>((ref) async {
-  final firebaseUser = ref.watch(authServiceProvider).currentFirebaseUser;
-  if (firebaseUser == null) return null;
-  return ref.watch(authServiceProvider).fetchOrCreateUser();
+  final auth = ref.watch(authServiceProvider);
+  if (!await auth.hasParentSession()) return null;
+  return auth.fetchCurrentUser();
 });
 
 final childrenProvider = AsyncNotifierProvider<ChildrenNotifier, List<Child>>(
@@ -19,8 +19,8 @@ final childrenProvider = AsyncNotifierProvider<ChildrenNotifier, List<Child>>(
 class ChildrenNotifier extends AsyncNotifier<List<Child>> {
   @override
   Future<List<Child>> build() async {
-    final user = ref.watch(authServiceProvider).currentFirebaseUser;
-    if (user == null) return [];
+    final hasParent = await ref.watch(authServiceProvider).hasParentSession();
+    if (!hasParent) return [];
     return ref.watch(parentServiceProvider).fetchChildren();
   }
 
@@ -67,6 +67,17 @@ class ChildrenNotifier extends AsyncNotifier<List<Child>> {
           safetyLevel: safetyLevel,
           customInstructions: customInstructions,
         );
+    await refresh();
+    return child;
+  }
+
+  Future<Child> setJournalConsent({
+    required String childId,
+    required bool granted,
+  }) async {
+    final child = await ref
+        .read(parentServiceProvider)
+        .updateChild(childId, journalConsent: granted);
     await refresh();
     return child;
   }

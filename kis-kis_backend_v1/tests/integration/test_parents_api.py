@@ -178,16 +178,20 @@ class TestParentsAPI:
                 f"/api/v1/parents/children/{CHILD_ID}/assignments",
                 json={
                     "source_session_id": str(SESSION_ID),
-                    "parent_instructions": "Больше практических примеров",
+                    "title": "Задания по математике",
+                    "tasks": [
+                        {"prompt": "Сколько будет 2 + 2?", "answer": "4"},
+                        {"prompt": "Сколько будет 3 + 3?", "answer": "6"},
+                        {"prompt": "Сколько будет 5 - 1?", "answer": "4"},
+                    ],
                 },
             )
 
         assert response.status_code == 201
         assert response.json()["id"] == str(assignment_id)
         assert response.json()["tasks_total"] == 1
-        assert create_assignment.await_args.kwargs["parent_instructions"] == (
-            "Больше практических примеров"
-        )
+        assert create_assignment.await_args.kwargs["title"] == "Задания по математике"
+        assert len(create_assignment.await_args.kwargs["tasks"]) == 3
 
     async def test_list_assignments_success(self, client: AsyncClient):
         with patch.object(

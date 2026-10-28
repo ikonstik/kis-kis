@@ -23,6 +23,14 @@ class ChildRepository(BaseRepository[Child]):
         result = await self.db.execute(query)
         return result.scalars().first()
 
+    async def increment_token_versions_for_parent(self, parent_id: UUID) -> None:
+        await self.db.execute(
+            update(Child)
+            .where(Child.parent_id == parent_id)
+            .values(token_version=Child.token_version + 1)
+            .execution_options(synchronize_session=False)
+        )
+
     async def increment_stars(self, child_id: UUID, delta: int) -> int:
         statement = (
             update(Child)

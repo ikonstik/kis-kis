@@ -11,9 +11,11 @@ import '../screens/child/child_chat_screen.dart';
 import '../screens/child/child_login_screen.dart';
 import '../screens/parent/add_child_screen.dart';
 import '../screens/parent/assignment_history_screen.dart';
+import '../screens/parent/create_assignment_screen.dart';
 import '../screens/parent/child_detail_screen.dart';
 import '../screens/parent/child_history_screen.dart';
 import '../screens/parent/parent_home_screen.dart';
+import '../screens/parent/privacy_screen.dart';
 import '../screens/parent/safety_journal_screen.dart';
 import '../screens/welcome_screen.dart';
 import '../services/auth_service.dart';
@@ -41,7 +43,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       final childSession = await _readWithTimeout(
         childSessionService.loadSession(),
       );
-      final firebaseUser = authService.currentFirebaseUser;
+      final hasParent = await _readWithTimeout(authService.hasParentSession());
 
       final isWelcome = path == '/';
       final isAuth = path == '/login' || path == '/register';
@@ -55,7 +57,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return null;
       }
 
-      if (firebaseUser != null && role == roleParent) {
+      if (hasParent == true && role == roleParent) {
         if (isWelcome || isAuth) return '/parent';
         return null;
       }
@@ -64,7 +66,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return '/child/login';
       }
 
-      if (!isWelcome && !isAuth && !isChildAuth && firebaseUser == null) {
+      if (!isWelcome && !isAuth && !isChildAuth && hasParent != true) {
         if (path.startsWith('/child')) return '/child/login';
         return '/';
       }
@@ -93,6 +95,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             fadeSlidePage(state: state, child: const ParentHomeScreen()),
       ),
       GoRoute(
+        path: '/parent/privacy',
+        pageBuilder: (context, state) =>
+            fadeSlidePage(state: state, child: const PrivacyScreen()),
+      ),
+      GoRoute(
         path: '/parent/children/add',
         pageBuilder: (context, state) =>
             fadeSlidePage(state: state, child: const AddChildScreen()),
@@ -117,6 +124,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           state: state,
           child: SafetyJournalScreen(childId: state.pathParameters['childId']!),
         ),
+      ),
+      GoRoute(
+        path: '/parent/children/:childId/assignments/new',
+        pageBuilder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>? ?? {};
+          return fadeSlidePage(
+            state: state,
+            child: CreateAssignmentScreen(
+              childId: state.pathParameters['childId']!,
+              sessionId: extra['sessionId'] as String? ?? '',
+              sessionTitle: extra['sessionTitle'] as String? ?? 'Чат',
+            ),
+          );
+        },
       ),
       GoRoute(
         path: '/parent/children/:childId/assignments/:assignmentId',

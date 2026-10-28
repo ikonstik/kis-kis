@@ -7,15 +7,23 @@ USER_ID = uuid4()
 CHILD_ID = uuid4()
 SESSION_ID = uuid4()
 MESSAGE_ID = uuid4()
-FIREBASE_UID = "firebase_user_123"
+PASSWORD_HASH = "hashed-password"
 
 
 def mock_user_entity(user_id: UUID = USER_ID):
     user = MagicMock()
     user.id = user_id
     user.email = "parent@example.com"
-    user.firebase_uid = FIREBASE_UID
+    user.password_hash = PASSWORD_HASH
+    user.parent_consent = True
+    user.parent_consent_at = datetime(2024, 1, 1, 12, 0, 0)
+    user.legal_rep_consent = True
+    user.legal_rep_consent_at = datetime(2024, 1, 1, 12, 0, 0)
+    user.journal_consent = False
+    user.journal_consent_at = None
+    user.processing_restricted = False
     user.created_at = datetime(2024, 1, 1, 12, 0, 0)
+    user.consents = []
     return user
 
 
@@ -29,6 +37,10 @@ def mock_child_entity(child_id: UUID = CHILD_ID, parent_id: UUID = USER_ID):
     child.teaching_profile = "mentor"
     child.safety_level = "standard"
     child.custom_instructions = None
+    child.legal_rep_consent = True
+    child.legal_rep_consent_at = datetime(2024, 1, 1, 12, 0, 0)
+    child.journal_consent = False
+    child.journal_consent_at = None
     child.token_version = 0
     child.stars_earned = 0
     child.created_at = datetime(2024, 1, 1, 12, 0, 0)
@@ -81,13 +93,11 @@ def mock_message_list(session_id: UUID = SESSION_ID, count: int = 2):
 def mock_user(
     user_id: UUID = USER_ID,
     email: str = "parent@example.com",
-    firebase_uid: str = FIREBASE_UID,
     created_at: datetime = datetime(2024, 1, 1, 12, 0, 0),
 ) -> Dict[str, Any]:
     return {
         "id": user_id,
         "email": email,
-        "firebase_uid": firebase_uid,
         "created_at": created_at,
     }
 
@@ -106,6 +116,8 @@ def mock_child(
         "name": name,
         "grade": grade,
         "avatar_type": avatar_type,
+        "legal_rep_consent": True,
+        "journal_consent": False,
         "created_at": created_at,
     }
 
@@ -147,22 +159,6 @@ def mock_message(
         "model_used": model_used,
         "tokens_used": tokens_used,
         "created_at": created_at,
-    }
-
-
-def mock_firebase_user(
-    uid: str = FIREBASE_UID,
-    email: str = "parent@example.com",
-    email_verified: bool = True,
-    name: Optional[str] = "Test User",
-) -> Dict[str, Any]:
-    return {
-        "uid": uid,
-        "email": email,
-        "email_verified": email_verified,
-        "name": name,
-        "phone_number": None,
-        "picture": None,
     }
 
 

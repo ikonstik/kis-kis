@@ -5,26 +5,37 @@ from app.schemas.common import BaseSchema
 from typing import Optional
 
 
-class UserCreate(BaseSchema): # не используется, проверить необходимость
+class UserCreate(BaseSchema):
     email: EmailStr = Field(...)
-    firebase_uid: str = Field(...)
+    password: str = Field(..., min_length=6, max_length=128)
 
 
 class UserUpdate(BaseSchema):
     email: Optional[EmailStr] = Field(None)
+    password: Optional[str] = Field(None, min_length=6, max_length=128)
+    current_password: Optional[str] = Field(None, max_length=128)
+
+
+class ConsentFactResponse(BaseSchema):
+    consent_type: str
+    child_id: Optional[UUID] = None
+    granted: bool
+    decided_at: datetime
+    granted_at: Optional[datetime] = None
+    withdrawn_at: Optional[datetime] = None
+    text_version: str
+    text_title: str
 
 
 class UserResponse(BaseSchema):
     id: UUID = Field(...)
     email: EmailStr = Field(...)
-    firebase_uid: str = Field(...)
     created_at: datetime = Field(...)
-
-
-class FirebaseUserData(BaseSchema):
-    uid: str = Field(..., description="Firebase user ID")
-    email: Optional[str] = Field(None, description="User email")
-    email_verified: bool = Field(False, description="Whether email is verified")
-    name: Optional[str] = Field(None, description="User display name")
-    phone_number: Optional[str] = Field(None, description="User phone number")
-    picture: Optional[str] = Field(None, description="User profile picture URL")
+    processing_restricted: bool = False
+    parent_consent: bool = True
+    parent_consent_at: Optional[datetime] = None
+    legal_rep_consent: bool = False
+    legal_rep_consent_at: Optional[datetime] = None
+    journal_consent: bool = False
+    journal_consent_at: Optional[datetime] = None
+    consents: list[ConsentFactResponse] = Field(default_factory=list)
