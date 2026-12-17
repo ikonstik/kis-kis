@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:math_keyboard/math_keyboard.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../legal/consent_texts.dart';
@@ -21,7 +22,10 @@ class ChildChatScreen extends ConsumerStatefulWidget {
 
 class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
   final _messageController = TextEditingController();
+  final _mathController = MathFieldEditingController();
+  final _mathFocusNode = FocusNode();
   final _scrollController = ScrollController();
+  bool _formulaMode = false;
 
   @override
   void initState() {
@@ -37,6 +41,8 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
   @override
   void dispose() {
     _messageController.dispose();
+    _mathController.dispose();
+    _mathFocusNode.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -78,9 +84,17 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
   }
 
   Future<void> _send() async {
-    final text = _messageController.text;
-    _messageController.clear();
-    await ref.read(chatControllerProvider.notifier).sendMessage(text);
+    final text = _formulaMode
+        ? _mathController.currentEditingValue(placeholderWhenEmpty: false)
+        : _messageController.text;
+    if (text.trim().isEmpty) return;
+    if (_formulaMode) {
+      _mathController.clear();
+    } else {
+      _messageController.clear();
+    }
+    final message = _formulaMode ? '\$$text\$' : text;
+    await ref.read(chatControllerProvider.notifier).sendMessage(message);
     _scrollToBottom();
   }
 
@@ -122,7 +136,10 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
     final showSkip =
         isAssignment && chatState.canSkip && chatState.assignmentAttempts >= 3;
 
-    return Scaffold(
+    return MathKeyboardTheme(
+      decimalSeparator: DecimalSeparator.comma,
+      child: MathKeyboardViewInsets(
+        child: Scaffold(
       appBar: AppBar(
         title: Text('Привет, $childName!'),
         actions: [
@@ -257,37 +274,72 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
                     ),
                     child: Row(
                       children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _messageController,
-                            enabled: canSend || chatState.isSending,
-                            keyboardType: TextInputType.multiline,
-                            textInputAction: TextInputAction.newline,
-                            minLines: 1,
-                            maxLines: 2,
-                            decoration: InputDecoration(
-                              filled: false,
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              hintText: isAssignment
-                                  ? 'Напиши ответ на задание'
-                                  : 'С какой задачей тебе помочь?',
-                              suffixIcon:
-                                  chatState.isSending || chatState.isSkipping
-                                  ? const Padding(
-                                      padding: EdgeInsets.all(12),
-                                      child: SizedBox(
-                                        width: 18,
-                                        height: 18,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      ),
-                                    )
-                                  : null,
-                            ),
+                        IconButton(
+                          tooltip: _formulaMode
+                              ? 'Писать текст'
+                              : 'Набрать формулу',
+                          onPressed:
+                              chatState.isSending || chatState.isSkipping
+                              ? null
+                              : () {
+                                  FocusScope.of(context).unfocus();
+                                  setState(() => _formulaMode = !_formulaMode);
+                                },
+                          icon: Icon(
+                            _formulaMode
+                                ? Icons.notes_rounded
+                                : Icons.functions_rounded,
                           ),
+                        ),
+                        Expanded(
+                          child: _formulaMode
+                              ? MathField(
+                                  controller: _mathController,
+                                  focusNode: _mathFocusNode,
+                                  keyboardType: MathKeyboardType.expression,
+                                  variables: const ['x', 'y', 'a', 'b', 'n'],
+                                  decimalSeparator: DecimalSeparator.comma,
+                                  decoration: const InputDecoration(
+                                    filled: false,
+                                    isDense: true,
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    hintText: 'Набери формулу',
+                                  ),
+                                  onSubmitted: canSend ? (_) => _send() : null,
+                                )
+                              : TextField(
+                                  controller: _messageController,
+                                  enabled: canSend || chatState.isSending,
+                                  keyboardType: TextInputType.multiline,
+                                  textInputAction: TextInputAction.newline,
+                                  minLines: 1,
+                                  maxLines: 2,
+                                  decoration: InputDecoration(
+                                    filled: false,
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    hintText: isAssignment
+                                        ? 'Напиши ответ на задание'
+                                        : 'С какой задачей тебе помочь?',
+                                    suffixIcon:
+                                        chatState.isSending ||
+                                            chatState.isSkipping
+                                        ? const Padding(
+                                            padding: EdgeInsets.all(12),
+                                            child: SizedBox(
+                                              width: 18,
+                                              height: 18,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                              ),
+                                            ),
+                                          )
+                                        : null,
+                                  ),
+                                ),
                         ),
                         const SizedBox(width: 8),
                         if (chatState.isSending) ...[
@@ -322,6 +374,8 @@ class _ChildChatScreenState extends ConsumerState<ChildChatScreen> {
             ),
           ),
         ],
+      ),
+        ),
       ),
     );
   }

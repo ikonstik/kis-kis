@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_math_fork/flutter_math.dart';
 
 import '../models/chat_message.dart';
 import '../theme/app_colors.dart';
@@ -79,14 +80,7 @@ class _ChatBubbleState extends State<ChatBubble>
                         : Border.all(color: AppColors.outline),
                   ),
                   child: isUser
-                      ? Text(
-                          message.content,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 15,
-                            height: 1.4,
-                          ),
-                        )
+                      ? _UserMessageContent(content: message.content)
                       : AssistantMessageContent(
                           content: message.content,
                           isStreaming: message.isStreaming,
@@ -104,6 +98,31 @@ class _ChatBubbleState extends State<ChatBubble>
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _UserMessageContent extends StatelessWidget {
+  const _UserMessageContent({required this.content});
+
+  final String content;
+
+  static final _formula = RegExp(r'^\$(.+)\$', dotAll: true);
+
+  @override
+  Widget build(BuildContext context) {
+    const style = TextStyle(color: Colors.white, fontSize: 15, height: 1.4);
+    final formula = _formula.firstMatch(content);
+    if (formula == null) {
+      return Text(content, style: style);
+    }
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Math.tex(
+        formula.group(1)!,
+        textStyle: style,
+        onErrorFallback: (_) => Text(content, style: style),
       ),
     );
   }

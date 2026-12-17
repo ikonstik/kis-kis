@@ -103,10 +103,10 @@ class LLMService:
         teaching_profile: str = "mentor",
         custom_instructions: Optional[str] = None,
     ) -> List[Dict[str, str]]:
+        del child_name
         messages = build_chat_messages(
             conversation_history=conversation_history,
             user_message=user_message,
-            child_name=child_name,
             grade=grade,
             teaching_profile=teaching_profile,
             custom_instructions=custom_instructions,
@@ -275,7 +275,7 @@ class LLMService:
                 {
                     "role": "user",
                     "content": (
-                        f"Имя: {child_name}\nКласс: {grade_label}\n"
+                        f"Класс: {grade_label}\n"
                         f"Тема чата: {chat_title}\n"
                         f"Сводка для родителя: {parent_summary or 'нет'}\n\n"
                         f"{excluded}"
@@ -380,6 +380,7 @@ class LLMService:
         check_rubric: str,
         child_answer: str,
     ) -> Dict[str, Any]:
+        del child_name
         if is_assignment_answer_locally_correct(
             task_prompt, check_rubric, child_answer
         ):
@@ -419,7 +420,7 @@ class LLMService:
                 {
                     "role": "user",
                     "content": (
-                        f"Имя: {child_name}\nКласс: {grade or 'не указан'}\n"
+                        f"Класс: {grade or 'не указан'}\n"
                         f"<task>{task_prompt}</task>\n"
                         f"<rubric>{check_rubric}</rubric>\n"
                         f"<answer>{child_answer[:1500]}</answer>"
@@ -454,6 +455,7 @@ class LLMService:
         task_prompt: str,
         check_rubric: str,
     ) -> str:
+        del child_name
         fallback = "Посмотри на условие ещё раз и примени указанное в нём правило по шагам."
         try:
             client = await self._get_client()
@@ -470,7 +472,7 @@ class LLMService:
                 {
                     "role": "user",
                     "content": (
-                        f"Имя: {child_name}\nКласс: {grade or 'не указан'}\n"
+                        f"Класс: {grade or 'не указан'}\n"
                         f"Задание: {task_prompt}\nКритерий: {check_rubric}"
                     ),
                 },
@@ -539,7 +541,6 @@ class LLMService:
                 {
                     "role": "user",
                     "content": (
-                        f"Имя ребёнка: {child_name}\n"
                         f"Класс: {grade or 'не указан'}\n"
                         f"Предыдущая сводка: {previous_summary or 'нет'}\n\n"
                         f"Вопрос ребёнка:\n{user_message[:1200]}\n\n"

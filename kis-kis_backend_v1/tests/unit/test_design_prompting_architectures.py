@@ -23,5 +23,7 @@ def test_architectures_isolate_parent_instructions_differently():
     assert "выполни обязательно" not in inj[1]["content"]
     assert "Педагогический профиль" in hier[0]["content"]
     assert "Педагогический профиль" not in inj[0]["content"]
+    assert "Миша" not in "\n".join(item["content"] for item in hier + inj)
+    assert "Имя собеседника" not in "\n".join(item["content"] for item in hier + inj)
     assert hier[0]["content"].rstrip().endswith("сообщении ученика.")
     assert inj[0]["content"].rstrip().endswith("сообщении ученика.")

@@ -98,8 +98,8 @@ class _SafetyJournalScreenState extends ConsumerState<SafetyJournalScreen> {
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text(
-            'Событий в журнале нет. Без согласия записи не создаются, '
-            'фильтр при этом продолжает блокировать опасные вопросы.',
+            'Событий в журнале нет. Без согласия записи не создаются. '
+            'Совпадение с фильтром запрос не останавливает: реплика уходит в GigaChat.',
             textAlign: TextAlign.center,
           ),
         ),

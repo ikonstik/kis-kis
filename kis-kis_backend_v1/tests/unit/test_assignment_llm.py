@@ -44,6 +44,8 @@ async def test_generate_assignment_tasks_parses_valid_json():
     assert "не проси пересказать чат" in prompt
     assert "ровно 5" in prompt
     assert "ключ проверки смысла" in prompt
+    assert "Аня" not in prompt
+    assert "Имя:" not in prompt
 
 
 @pytest.mark.asyncio
@@ -149,6 +151,7 @@ async def test_check_assignment_sends_meaning_not_wording_prompt():
     assert "не совпадение формулировки" in prompt
     assert "не текст, который ребёнок обязан повторить" in prompt
     assert "ход мысли" in prompt
+    assert "Аня" not in prompt
 
 
 @pytest.mark.asyncio
