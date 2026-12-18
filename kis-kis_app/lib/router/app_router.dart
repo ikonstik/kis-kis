@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'page_transitions.dart';
+import '../providers/experiment_version.dart';
 
 import '../screens/auth/login_screen.dart';
 import '../screens/auth/register_screen.dart';
@@ -59,6 +60,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       if (hasParent == true && role == roleParent) {
         if (isWelcome || isAuth) return '/parent';
+        final version = ref.read(experimentVersionProvider);
+        final childId = state.pathParameters['childId'];
+        if (childId != null &&
+            ((!version.showsHistory && path.endsWith('/history')) ||
+                (version.isExperiment && path.contains('/assignments/')))) {
+          return '/parent/children/$childId';
+        }
         return null;
       }
 

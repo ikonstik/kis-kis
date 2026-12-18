@@ -6,6 +6,7 @@ import '../../models/chat_message.dart';
 import '../../models/chat_session.dart';
 import '../../models/child.dart';
 import '../../providers/app_providers.dart';
+import '../../providers/experiment_version.dart';
 import '../../services/chat_service.dart';
 import '../../widgets/chat_bubble.dart';
 
@@ -231,6 +232,7 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final version = ref.watch(experimentVersionProvider);
     final childrenAsync = ref.watch(childrenProvider);
     final childName = childrenAsync.maybeWhen(
       data: (children) => _findChild(children)?.name ?? 'Ребёнок',
@@ -286,8 +288,8 @@ class _ChildHistoryScreenState extends ConsumerState<ChildHistoryScreen> {
                     ),
                   ),
                 Expanded(child: _buildMessagesPanel(context)),
-                const Divider(height: 1),
-                Padding(
+                if (!version.isExperiment) const Divider(height: 1),
+                if (!version.isExperiment) Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                   child: SafeArea(
                     top: false,
