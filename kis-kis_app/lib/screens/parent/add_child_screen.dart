@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../models/child.dart';
 import '../../providers/app_providers.dart';
+import '../../providers/experiment_version.dart';
 
 class AddChildScreen extends ConsumerStatefulWidget {
   const AddChildScreen({super.key});
@@ -31,6 +32,7 @@ class _AddChildScreenState extends ConsumerState<AddChildScreen> {
   }
 
   Future<void> _submit() async {
+    final version = ref.read(experimentVersionProvider);
     if (!_formKey.currentState!.validate()) return;
 
     setState(() {
@@ -45,9 +47,13 @@ class _AddChildScreenState extends ConsumerState<AddChildScreen> {
             name: _nameController.text,
             grade: _grade,
             avatarType: _avatarType,
-            teachingProfile: _teachingProfile,
-            safetyLevel: _safetyLevel,
-            customInstructions: _customInstructionsController.text,
+            teachingProfile: version.showsPreferences
+                ? _teachingProfile
+                : 'mentor',
+            safetyLevel: version.isExperiment ? 'standard' : _safetyLevel,
+            customInstructions: version.showsPreferences
+                ? _customInstructionsController.text
+                : '',
           );
       if (mounted) context.pop();
     } catch (e) {
@@ -59,6 +65,7 @@ class _AddChildScreenState extends ConsumerState<AddChildScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final version = ref.watch(experimentVersionProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Новый ребёнок')),
       body: SafeArea(
@@ -109,59 +116,70 @@ class _AddChildScreenState extends ConsumerState<AddChildScreen> {
                   }).toList(),
                 ),
                 const SizedBox(height: 20),
-                Text(
-                  'Стиль обучения',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: teachingProfiles.map((profile) {
-                    return ChoiceChip(
-                      label: Text(teachingProfileLabels[profile] ?? profile),
-                      selected: _teachingProfile == profile,
-                      onSelected: (_) =>
-                          setState(() => _teachingProfile = profile),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  teachingProfileDescriptions[_teachingProfile] ?? '',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  'Уровень безопасности',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: safetyLevels.map((level) {
-                    return ChoiceChip(
-                      label: Text(safetyLevelLabels[level] ?? level),
-                      selected: _safetyLevel == level,
-                      onSelected: (_) => setState(() => _safetyLevel = level),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  safetyLevelDescriptions[_safetyLevel] ?? '',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  controller: _customInstructionsController,
-                  minLines: 3,
-                  maxLines: 5,
-                  decoration: const InputDecoration(
-                    labelText: 'Дополнительные инструкции',
-                    hintText: 'Например: чаще приводить примеры из биологии',
-                    alignLabelWithHint: true,
+                if (version.showsPreferences) ...[
+                  Text(
+                    'Стиль обучения',
+                    style: Theme.of(context).textTheme.titleSmall,
                   ),
-                ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: teachingProfiles.map((profile) {
+                      return ChoiceChip(
+                        label: Text(teachingProfileLabels[profile] ?? profile),
+                        selected: _teachingProfile == profile,
+                        onSelected: (_) =>
+                            setState(() => _teachingProfile = profile),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    teachingProfileDescriptions[_teachingProfile] ?? '',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 20),
+                ],
+                if (!version.isExperiment) ...[
+                  Text(
+                    'Уровень безопасности',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: safetyLevels.map((level) {
+                      return ChoiceChip(
+                        label: Text(safetyLevelLabels[level] ?? level),
+                        selected: _safetyLevel == level,
+                        onSelected: (_) => setState(() => _safetyLevel = level),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    safetyLevelDescriptions[_safetyLevel] ?? '',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                if (version.showsPreferences) ...[
+                  TextFormField(
+                    controller: _customInstructionsController,
+                    minLines: 3,
+                    maxLines: 5,
+                    decoration: InputDecoration(
+                      labelText: version.isExperiment
+                          ? 'Учебные темы и тематические ограничения'
+                          : 'Дополнительные инструкции',
+                      hintText: version.isExperiment
+                          ? 'Например: чаще приводить примеры из биологии; '
+                              'не обсуждать компьютерные игры'
+                          : 'Например: чаще приводить примеры из биологии',
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                ],
                 if (_error != null) ...[
                   const SizedBox(height: 12),
                   Text(_error!, style: const TextStyle(color: Colors.red)),
