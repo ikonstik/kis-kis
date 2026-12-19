@@ -7,6 +7,7 @@ import '../../legal/consent_texts.dart';
 import '../../models/assignment.dart';
 import '../../models/child.dart';
 import '../../providers/app_providers.dart';
+import '../../providers/experiment_version.dart';
 import '../../services/child_session_service.dart';
 import '../../services/parent_service.dart';
 import '../../widgets/consent_checkbox.dart';
@@ -147,6 +148,8 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
   }
 
   Future<void> _showSettingsDialog(Child child) async {
+    final version = ref.read(experimentVersionProvider);
+    if (!version.showsPreferences) return;
     final instructionsController = TextEditingController(
       text: child.customInstructions ?? '',
     );
@@ -198,39 +201,45 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                       const SizedBox(height: 16),
-                      DropdownButtonFormField<String>(
-                        initialValue: safetyLevel,
-                        decoration: const InputDecoration(
-                          labelText: 'Уровень безопасности',
+                      if (!version.isExperiment) ...[
+                        DropdownButtonFormField<String>(
+                          initialValue: safetyLevel,
+                          decoration: const InputDecoration(
+                            labelText: 'Уровень безопасности',
+                          ),
+                          items: safetyLevels
+                              .map(
+                                (level) => DropdownMenuItem(
+                                  value: level,
+                                  child: Text(safetyLevelLabels[level] ?? level),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) {
+                            if (value != null) {
+                              setDialogState(() => safetyLevel = value);
+                            }
+                          },
                         ),
-                        items: safetyLevels
-                            .map(
-                              (level) => DropdownMenuItem(
-                                value: level,
-                                child: Text(safetyLevelLabels[level] ?? level),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (value) {
-                          if (value != null) {
-                            setDialogState(() => safetyLevel = value);
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        safetyLevelDescriptions[safetyLevel] ?? '',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 16),
+                        const SizedBox(height: 8),
+                        Text(
+                          safetyLevelDescriptions[safetyLevel] ?? '',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                       TextField(
                         controller: instructionsController,
                         minLines: 4,
                         maxLines: 7,
-                        decoration: const InputDecoration(
-                          labelText: 'Дополнительные инструкции',
-                          hintText:
-                              'Например: чаще приводить примеры из биологии',
+                        decoration: InputDecoration(
+                          labelText: version.isExperiment
+                              ? 'Учебные темы и тематические ограничения'
+                              : 'Дополнительные инструкции',
+                          hintText: version.isExperiment
+                              ? 'Например: чаще приводить примеры из биологии; '
+                                  'не обсуждать компьютерные игры'
+                              : 'Например: чаще приводить примеры из биологии',
                           alignLabelWithHint: true,
                         ),
                       ),
@@ -282,6 +291,7 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final childrenAsync = ref.watch(childrenProvider);
+    final version = ref.watch(experimentVersionProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Профиль ребёнка')),
@@ -333,102 +343,121 @@ class _ChildDetailScreenState extends ConsumerState<ChildDetailScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Настройки ассистента',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      Text('Стиль обучения: ${child.teachingProfileLabel}'),
-                      Text('Безопасность: ${child.safetyLevelLabel}'),
-                      const SizedBox(height: 8),
-                      Text(
-                        safetyLevelDescriptions[child.safetyLevel] ?? '',
-                        style: TextStyle(color: Colors.grey.shade700),
-                      ),
-                      const SizedBox(height: 8),
-                      if (child.customInstructions != null &&
-                          child.customInstructions!.isNotEmpty)
-                        Text(
-                          child.customInstructions!,
-                          style: TextStyle(color: Colors.grey.shade700),
-                        )
-                      else
-                        Text(
-                          'Дополнительные инструкции не заданы',
-                          style: TextStyle(color: Colors.grey.shade600),
-                        ),
-                      const SizedBox(height: 12),
-                      OutlinedButton.icon(
-                        onPressed: _isSavingSettings
-                            ? null
-                            : () => _showSettingsDialog(child),
-                        icon: const Icon(Icons.tune),
-                        label: Text(
-                          _isSavingSettings
-                              ? 'Сохранение...'
-                              : 'Изменить настройки',
-                        ),
-                      ),
-                    ],
+              if (version.isExperiment) ...[
+                Card(
+                  child: ListTile(
+                    title: Text('Безопасность: ${child.safetyLevelLabel}'),
+                    subtitle: Text(
+                      safetyLevelDescriptions[child.safetyLevel] ?? '',
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Задания',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      if (_loadingAssignments)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 12),
-                          child: Center(child: CircularProgressIndicator()),
-                        )
-                      else if (_assignments.isEmpty)
+                const SizedBox(height: 12),
+              ],
+              if (version.showsPreferences) ...[
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Text(
-                          'Пока нет заданий. Откройте историю чата и нажмите «Составить задания».',
-                          style: TextStyle(color: Colors.grey.shade700),
-                        )
-                      else
-                        ..._assignments.map(
-                          (item) => ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(item.title),
-                            subtitle: Text(
-                              item.isCompleted
-                                  ? 'Выполнено · ${item.progressLabel} · ${item.starsAwarded} ★'
-                                  : 'В работе · ${item.progressLabel} · ${item.starsAwarded} из ${item.starsPossible} ★',
-                            ),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => context.push(
-                              '/parent/children/${widget.childId}/assignments/${item.id}',
-                            ),
+                          'Настройки ассистента',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        Text('Стиль обучения: ${child.teachingProfileLabel}'),
+                        if (!version.isExperiment) ...[
+                          Text('Безопасность: ${child.safetyLevelLabel}'),
+                          const SizedBox(height: 8),
+                          Text(
+                            safetyLevelDescriptions[child.safetyLevel] ?? '',
+                            style: TextStyle(color: Colors.grey.shade700),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                        if (child.customInstructions != null &&
+                            child.customInstructions!.isNotEmpty)
+                          Text(
+                            child.customInstructions!,
+                            style: TextStyle(color: Colors.grey.shade700),
+                          )
+                        else
+                          Text(
+                            'Дополнительные инструкции не заданы',
+                            style: TextStyle(color: Colors.grey.shade600),
+                          ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: _isSavingSettings
+                              ? null
+                              : () => _showSettingsDialog(child),
+                          icon: const Icon(Icons.tune),
+                          label: Text(
+                            _isSavingSettings
+                                ? 'Сохранение...'
+                                : 'Изменить настройки',
                           ),
                         ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              ElevatedButton.icon(
-                onPressed: () =>
-                    context.push('/parent/children/${child.id}/history'),
-                icon: const Icon(Icons.history),
-                label: const Text('История сообщений'),
-              ),
-              const SizedBox(height: 12),
+                const SizedBox(height: 12),
+              ],
+              if (!version.isExperiment) ...[
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Задания',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        if (_loadingAssignments)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 12),
+                            child: Center(child: CircularProgressIndicator()),
+                          )
+                        else if (_assignments.isEmpty)
+                          Text(
+                            'Пока нет заданий. Откройте историю чата и нажмите «Составить задания».',
+                            style: TextStyle(color: Colors.grey.shade700),
+                          )
+                        else
+                          ..._assignments.map(
+                            (item) => ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(item.title),
+                              subtitle: Text(
+                                item.isCompleted
+                                    ? 'Выполнено · ${item.progressLabel} · ${item.starsAwarded} ★'
+                                    : 'В работе · ${item.progressLabel} · ${item.starsAwarded} из ${item.starsPossible} ★',
+                              ),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: () => context.push(
+                                '/parent/children/${widget.childId}/assignments/${item.id}',
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (version.showsHistory) ...[
+                ElevatedButton.icon(
+                  onPressed: () =>
+                      context.push('/parent/children/${child.id}/history'),
+                  icon: const Icon(Icons.history),
+                  label: const Text('История сообщений'),
+                ),
+                const SizedBox(height: 12),
+              ],
               Card(
                 child: SwitchListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 16),

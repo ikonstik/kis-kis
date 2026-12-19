@@ -4,10 +4,12 @@ import 'package:go_router/go_router.dart';
 
 import '../../models/child.dart';
 import '../../providers/app_providers.dart';
+import '../../providers/experiment_version.dart';
 import '../../services/auth_service.dart';
 import '../../services/child_session_service.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/appear.dart';
+import 'experiment_version_screen.dart';
 
 class ParentHomeScreen extends ConsumerWidget {
   const ParentHomeScreen({super.key});
@@ -16,11 +18,30 @@ class ParentHomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final childrenAsync = ref.watch(childrenProvider);
     final userAsync = ref.watch(appUserProvider);
+    final version = ref.watch(experimentVersionProvider);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Мои дети'),
         actions: [
+          if (experimentVersionsEnabled)
+            IconButton(
+              tooltip: 'Выбор версии для показа (${version.label})',
+              icon: const Icon(Icons.swap_horiz),
+              onPressed: () async {
+                final selected = await Navigator.of(context)
+                    .push<ExperimentVersion>(
+                      MaterialPageRoute<ExperimentVersion>(
+                        builder: (_) => ExperimentVersionScreen(
+                          currentVersion: version,
+                        ),
+                      ),
+                    );
+                if (context.mounted && selected != null) {
+                  ref.read(experimentVersionProvider.notifier).state = selected;
+                }
+              },
+            ),
           IconButton(
             onPressed: () => context.push('/parent/privacy'),
             icon: const Icon(Icons.privacy_tip_outlined),
@@ -28,6 +49,8 @@ class ParentHomeScreen extends ConsumerWidget {
           ),
           IconButton(
             onPressed: () async {
+              ref.read(experimentVersionProvider.notifier).state =
+                  ExperimentVersion.normal;
               await ref.read(childSessionServiceProvider).clearSession();
               await ref.read(authServiceProvider).signOut();
               if (context.mounted) context.go('/');
